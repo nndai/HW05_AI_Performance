@@ -1,0 +1,230 @@
+# Báo Cáo Kiểm Thử Hiệu Năng — HW05 (Performance Testing)
+
+---
+
+## 1. Thông tin chung & Môi trường SUT
+
+### 1.1 Thông tin bài tập
+
+| Mục | Chi tiết |
+| :--- | :--- |
+| **Mã bài tập** | HW05-AI — Kiểm thử Hiệu năng (Performance Testing) |
+| **Sinh viên thực hiện** | `[Họ và tên]` |
+| **MSSV** | `[StudentID]` |
+| **Kho GitHub công khai** | `[Điền link GitHub repository]` |
+| **Công cụ kiểm thử** | `[JMeter / k6 + phiên bản]` |
+| **Công cụ giám sát tài nguyên** | `[Task Manager / Resource Monitor / htop]` |
+| **Công cụ AI sử dụng** | Antigravity (và các công cụ khai báo trong AI Audit Report) |
+
+### 1.2 Kiến trúc hệ thống được kiểm thử (SUT — EShop)
+
+- **Kho mã nguồn:** `https://github.com/ttbhanh/eshop-sut`
+- **Backend API Base URL:** `http://localhost:3000`
+- **Công nghệ backend:** Node.js + Express (`backend/server.js`), cơ sở dữ liệu SQLite3 (`backend/database.js` → `database.sqlite`), xác thực bằng JWT (`jsonwebtoken`).
+- **Tài khoản seed mặc định (`backend/database.js`):**
+  - Admin: `admin@eshop.com` / `Admin123!` (`role: 'admin'`)
+  - User: `test@eshop.com` / `Test1234!` (`role: 'user'`)
+- **Danh mục seed mặc định:** `1: Điện thoại`, `2: Laptop`, `3: Phụ kiện`.
+
+### 1.3 Báo cáo phần cứng (Hardware Specification — Anti-AI-Cheat)
+
+> *Lưu ý: Hostname phải khớp với các bài tập trước. Đính kèm ảnh chụp `dxdiag` / `screenfetch` tại mục này sau khi thu thập.*
+
+| Thành phần | Thông số |
+| :--- | :--- |
+| **Hostname** | `[Điền Hostname]` |
+| **Hệ điều hành (OS)** | `[Windows ...]` |
+| **CPU** | `[Model, số nhân/luồng, xung nhịp]` |
+| **RAM** | `[Dung lượng, bus]` |
+| **Ổ cứng (Disk)** | `[SSD/NVMe ...]` |
+| **Node.js / Java / JMeter** | `[Phiên bản cụ thể]` |
+
+- **Ảnh chụp phần cứng (`dxdiag`):** `[Chèn ảnh chụp tại đây]`
+
+---
+
+## 2. Phạm vi & Thiết kế Luồng End-to-End (Admin Quản Lý Danh Mục)
+
+### 2.1 Sơ đồ luồng End-to-End
+
+Mỗi Virtual User (VU) thực thi một chu trình nghiệp vụ khép kín của quản trị viên quản lý danh mục sản phẩm (có `think-time` giữa các bước và tham số hóa dữ liệu từ tệp CSV):
+
+```mermaid
+flowchart LR
+    S1["1. POST /api/login<br/>(Auth-heavy)"] --> S2["2. GET /api/categories<br/>(Read-heavy)"]
+    S2 --> S3["3. POST /api/categories<br/>(Auth + Transactional: INSERT)"]
+    S3 --> S4["4. PUT /api/categories/:id<br/>(Auth + Transactional: UPDATE)"]
+    S4 --> S5["5. DELETE /api/categories/:id<br/>(Auth + Transactional: DELETE)"]
+```
+
+### 2.2 Chi tiết các bước trong luồng E2E
+
+| Bước | Hành động | Method & Endpoint | Headers / Request Body | Trích xuất (Correlation) & Assertions dự kiến |
+| :---: | :--- | :--- | :--- | :--- |
+| **1** | Đăng nhập Admin | `POST /api/login` | `Content-Type: application/json`<br>`{"email": "${email}", "password": "${password}"}` | **Extract:** `$.token` → `${token}`<br>**Assert:** HTTP `200`, JSON có `token` không rỗng, `user.role == "admin"`, `message == "Login successful"`. |
+| **2** | Xem danh sách danh mục | `GET /api/categories` | *(Public endpoint; có thể kèm `Authorization: Bearer ${token}`)* | **Assert:** HTTP `200`, phản hồi là mảng JSON hợp lệ chứa các danh mục seed (`Điện thoại`, `Laptop`, `Phụ kiện`). |
+| **3** | Tạo danh mục mới | `POST /api/categories` | `Authorization: Bearer ${token}`<br>`Content-Type: application/json`<br>`{"name": "${categoryName}_${__threadNum}_${__time()}"}` | **Extract:** `$.id` → `${categoryId}`<br>**Assert:** HTTP `200`, `message == "Category created"`, `id` là số nguyên dương. |
+| **4** | Sửa danh mục vừa tạo | `PUT /api/categories/${categoryId}` | `Authorization: Bearer ${token}`<br>`Content-Type: application/json`<br>`{"name": "${updatedCategoryName}_${__threadNum}"}` | **Assert:** HTTP `200`, `message == "Category updated"`. |
+| **5** | Xóa danh mục vừa tạo | `DELETE /api/categories/${categoryId}` | `Authorization: Bearer ${token}` | **Assert:** HTTP `200`, `message == "Category deleted"`. |
+
+- **Chiến lược hướng dữ liệu (Data-Driven CSV):**
+  - Tệp CSV đầu vào (dự kiến: `admin_categories.csv`) cung cấp các cột `email,password,categoryName,updatedCategoryName`.
+  - Tên danh mục khi tạo/cập nhật kết hợp thêm biến định danh luồng và thời gian (`${__threadNum}`, `${__time()}`) để tránh trùng lặp dữ liệu giữa các VU chạy song song.
+
+### 2.3 Cách luồng E2E phủ đủ 3 nhóm Endpoint
+
+1. **Auth-heavy (Thiên về xác thực):**
+   - **Bước 1 (`POST /api/login`)** thực hiện truy vấn bảng `users` theo email, kiểm tra trạng thái khóa tài khoản (`locked_until`), ghi lệnh `UPDATE users SET login_attempts = 0, locked_until = NULL` và ký JWT (`jwt.sign`).
+   - **Các bước 3, 4, 5** đều đi qua middleware `authenticateToken` (`backend/server.js`), thực hiện tách Bearer token và xác thực chữ ký JWT (`jwt.verify`) cho từng request.
+2. **Read-heavy (Thiên về đọc):**
+   - **Bước 2 (`GET /api/categories`)** truy vấn đọc toàn bảng `SELECT * FROM categories` từ SQLite và serialize danh sách đối tượng JSON trả về cho client.
+3. **Transactional (Giao dịch — thay đổi trạng thái DB):**
+   - Chuỗi **Bước 3 → 4 → 5 (`POST` → `PUT` → `DELETE /api/categories`)** thực hiện trọn vẹn vòng đời ghi `INSERT` → `UPDATE` → `DELETE` trên bảng `categories` của SQLite.
+   - Việc xóa lại đúng `${categoryId}` vừa tạo giúp luồng **tự dọn dẹp (self-cleaning)** qua nhiều vòng lặp, không làm phình bảng `categories` và không tác động vào 3 danh mục seed mặc định (`id` 1–3).
+
+### 2.4 Ánh xạ Yêu cầu Chức năng (FR Mapping)
+
+| Pool (Đề HW05) | Mã FR | Tên tính năng | Ánh xạ trong luồng E2E |
+| :--- | :---: | :--- | :--- |
+| **Pool A** | **FR-02** | Đăng nhập và khóa tài khoản (Login and account lockout) | Bước 1 (`POST /api/login`) — xác thực thông tin đăng nhập, cấp JWT và chịu chi phối bởi cơ chế `login_attempts` / `locked_until`. |
+| **Pool C** | **FR-12** | Kiểm soát truy cập (Access control) | Middleware `authenticateToken` bảo vệ các thao tác ghi ở Bước 3, 4, 5 (trả về `401 Unauthorized` hoặc `403 Forbidden` nếu thiếu/sai token). |
+| **Pool C** | **FR-14** | Quản lý danh mục (CRUD) | Toàn bộ chuỗi Bước 2 (`GET`), Bước 3 (`POST`), Bước 4 (`PUT`), Bước 5 (`DELETE`) trên `/api/categories`. |
+
+### 2.5 Lưu ý kỹ thuật kiểm chứng từ mã nguồn Backend SUT
+
+Qua rà soát trực tiếp `eshop-sut/backend/server.js` và `eshop-sut/backend/database.js`, ghi nhận các đặc điểm ảnh hưởng trực tiếp tới thiết kế và phân tích kiểm thử hiệu năng:
+
+- **Cơ chế khóa tài khoản (Account Lockout — `server.js` dòng 54–58):** Khi đăng nhập sai mật khẩu, backend cộng `login_attempts + 2` và khóa tài khoản 3 phút (`180000 ms`) ngay khi `newAttempts >= 3`. Như vậy trên thực tế chỉ cần **2 lần sai** đã kích hoạt khóa (khác với mô tả 3 lần trong đề bài). Cần đảm bảo dữ liệu CSV dùng mật khẩu chính xác và ghi nhận đầy đủ quy trình reset lockout nếu phát sinh khi chạy Stress/Spike.
+- **Đặc thù phân quyền (`FR-12` — `server.js` dòng 100–110):** Middleware `authenticateToken` chỉ kiểm tra JWT hợp lệ mà chưa kiểm tra `req.user.role === "admin"`.
+- **Đặc thù SQLite3 (`database.js`):**
+  - Cơ sở dữ liệu chạy ở chế độ journal mặc định (chưa bật `WAL` mode) và khóa ghi ở mức tệp, nên dưới tải ghi đồng thời cao (`POST`/`PUT`/`DELETE /api/categories` và `UPDATE users` trong `POST /api/login`) có nguy cơ phát sinh lỗi tranh chấp khóa (`SQLITE_BUSY`).
+  - Mỗi lần khởi động lại backend, `initDatabase()` sẽ `DROP` và tạo lại toàn bộ bảng kèm dữ liệu seed — thuận tiện cho việc khôi phục trạng thái sạch giữa các kịch bản.
+
+---
+
+## 3. Nhiệm vụ 1 — Thiết kế & Thực thi Kiểm thử Hiệu năng (AI-assisted)
+
+### 3.1 Cấu hình 3 Test Plans & 3 Góc nhìn Báo cáo (Report Views)
+
+*Quy ước đặt tên bắt buộc: `{StudentID}_{ScenarioType}_{YYYYMMDD}`.*
+
+| Kịch bản | Tên tệp Test Plan | Số VU / Threads | Ramp-up | Duration / Loops | Think-time | Listener / Report View (không trùng lặp) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **Load** | `[StudentID]_Load_[YYYYMMDD].jmx` | `[...]` | `[...]` | `[...]` | `[...]` | `[VD: Summary Report]` |
+| **Stress** | `[StudentID]_Stress_[YYYYMMDD].jmx` | `[...]` | `[...]` | `[...]` | `[...]` | `[VD: Aggregate Report]` |
+| **Spike** | `[StudentID]_Spike_[YYYYMMDD].jmx` | `[...]` | `[...]` | `[...]` | `[...]` | `[VD: View Results Tree]` |
+
+### 3.2 Rà soát & Chỉnh sửa bởi Con người (Human Review & Fix)
+
+| STT | Kịch bản / Hạng mục | Lỗi hoặc thiếu sót của AI | Nguyên nhân (Prompt / Mô hình / Đặc thù SUT) | Chỉnh sửa đã thực hiện |
+| :---: | :--- | :--- | :--- | :--- |
+| 1 | `[...]` | `[...]` | `[...]` | `[...]` |
+
+### 3.3 Xử lý Reset Account Lockout giữa các lần chạy
+
+> `[Ghi lại trạng thái lockout nếu kích hoạt trong Stress/Spike và chính xác các lệnh/bước reset DB hoặc cột login_attempts / locked_until giữa các lần chạy.]`
+
+### 3.4 Kết quả thực thi Load, Stress và Spike
+
+#### a) Bảng tổng hợp chỉ số hiệu năng
+
+| Kịch bản | Tổng Samples | Throughput (RPS) | Avg (ms) | Median / p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Error Rate (%) | CPU Peak (%) | RAM Peak (MB) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Load** | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` |
+| **Stress** | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` |
+| **Spike** | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` | `[...]` |
+
+#### b) Bằng chứng thực thi (Ảnh công cụ + Resource Monitor cùng khung hình & Tệp xuất)
+
+- **Load Testing:**
+  - Raw log: `[Đường dẫn .jtl]` | HTML Report: `[Đường dẫn thư mục HTML]`
+  - Ảnh màn hình: `[Chèn ảnh tool + resource monitor]`
+- **Stress Testing:**
+  - Raw log: `[Đường dẫn .jtl]` | HTML Report: `[Đường dẫn thư mục HTML]`
+  - Ảnh màn hình: `[Chèn ảnh tool + resource monitor]`
+- **Spike Testing:**
+  - Raw log: `[Đường dẫn .jtl]` | HTML Report: `[Đường dẫn thư mục HTML]`
+  - Ảnh màn hình: `[Chèn ảnh tool + resource monitor]`
+
+### 3.5 Kiểm thử Độ bền (Endurance / Soak Test — 10–15 phút) & Ngưỡng chịu tải bền bỉ
+
+- **Cấu hình chạy:** `[Số VU, thời lượng 10–15 phút, think-time]`
+- **Ngưỡng chịu tải bền bỉ xác định thực nghiệm trên phần cứng cá nhân:**
+  - Maximum stable RPS: `[...]` req/s
+  - p95 / p99 latency ổn định: `[...]` ms / `[...]` ms
+  - Error rate: `[...]` %
+  - Trần bộ nhớ (Memory ceiling) & CPU trung bình/đỉnh của tiến trình Node backend: `[...]` MB / `[...]` %
+  - Nhận xét về memory leak / suy giảm hiệu năng theo thời gian: `[...]`
+- **Bằng chứng:** `[Chèn ảnh & đường dẫn log/report]`
+
+### 3.6 Video Demo & Báo cáo lỗi / Vấn đề hiệu năng (GitHub Issues)
+
+- **Link Video Demo (YouTube Unlisted, ≥ 6 phút, thuyết minh tiếng Việt, hiển thị công cụ + resource monitor cùng khung hình):** `[Điền link YouTube]`
+- **Danh sách GitHub Issues đã ghi nhận (nếu có):** `[Bảng liệt kê Issue ID, mô tả, ảnh chụp màn hình và đường dẫn]`
+
+---
+
+## 4. Nhiệm vụ 2 — Phân tích bằng AI & Săn lỗi hiểu sai (AI Analysis & Misinterpretation Hunt)
+
+### 4.1 Kết quả phân tích từ AI & Ngưỡng hiệu năng đề xuất
+
+> `[Tóm tắt hoặc trích dẫn phân tích của AI dựa trên các tệp log .jtl thô và các ngưỡng hiệu năng AI đề xuất.]`
+
+### 4.2 Phản biện & Săn lỗi hiểu sai (Misinterpretation Hunt)
+
+| STT | Nội dung / Chỉ số AI phân tích sai | Giá trị AI nêu | Giá trị đúng trích từ raw `.jtl` | Giải thích nguyên nhân sai lệch |
+| :---: | :--- | :---: | :---: | :--- |
+| 1 | `[...]` | `[...]` | `[...]` | `[...]` |
+
+### 4.3 Đánh giá các đề xuất tối ưu hóa của AI (Feasible vs. Hallucinated)
+
+| STT | Đề xuất tối ưu hóa của AI | Phân loại | Lập luận gắn với kiến trúc thực tế của EShop (Node.js + Express + SQLite3) |
+| :---: | :--- | :---: | :--- |
+| 1 | `[VD: Bật SQLite WAL mode]` | `[Feasible / Hallucinated]` | `[...]` |
+
+---
+
+## 5. Nhiệm vụ 3 — Đề xuất Kiểm thử Hiệu năng Liên tục (Continuous Performance Testing — G9.6)
+
+### 5.1 Mô hình & Quy tắc kích hoạt theo Commit của SUT
+
+> `[Trình bày cơ chế theo dõi commit, bộ lọc quyết định khi nào chạy Smoke/Load perf test, và quy tắc phát hiện suy giảm p95 (p95 regression detection) so với baseline.]`
+
+### 5.2 Lưu đồ (Flow Chart)
+
+> `[Bổ sung sơ đồ Mermaid flowchart cho pipeline kiểm thử hiệu năng liên tục.]`
+
+### 5.3 Phân tích sự đánh đổi (Trade-offs)
+
+> `[Phân tích trade-off giữa chi phí tài nguyên/thời gian CI, độ nhạy ngưỡng p95 và tỷ lệ cảnh báo giả (false alarms).]`
+
+---
+
+## 6. Agent Skill
+
+- **Mục tiêu & Phạm vi tái sử dụng:** `[Mô tả Agent Skill tự động hóa quy trình performance testing & phân tích log .jtl cho các nhóm endpoint khác]`
+- **Đường dẫn mã nguồn Skill:** `[Đường dẫn thư mục skill]`
+- **Video minh họa sử dụng Skill end-to-end (YouTube Unlisted):** `[Điền link YouTube]`
+
+---
+
+## 7. Kết luận & Phụ lục
+
+### 7.1 Kết luận chung
+
+> `[Tóm tắt kết quả đạt được, bài học rút ra về hiệu năng của EShop và vai trò giám sát của con người trong quy trình AI-First.]`
+
+### 7.2 Danh mục Phụ lục bắt buộc
+
+- **AI Audit Report:** `[Đường dẫn tệp AI Audit Report (MD + PDF) — bổ sung sau]`
+- **AI Critique (200–300 từ):** `[Đường dẫn tệp AI Critique (MD + PDF) — bổ sung sau]`
+- **Nhật ký tương tác AI:** `prompt_log.md`
+- **Nhật ký Git Commit:** `git_commit_log.txt`
+
+### 7.3 Tài liệu tham khảo
+
+- Đề bài `2026.HW05.Performance Testing_Vi.md`
+- Mã nguồn SUT EShop: `https://github.com/ttbhanh/eshop-sut`
+- ISTQB Foundation Level Syllabus (latest edition)
+- Hardman, P. (2025). *A Post-AI Learning Taxonomy.*
+- Anthropic (2025). *Building Reliable AI Test Agents.*

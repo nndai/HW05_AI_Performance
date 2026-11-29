@@ -1,0 +1,31 @@
+# OS generated files
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# JMeter runtime logs & temporary files
+# (Lưu ý: KHÔNG ignore .jmx, .csv, .jtl và thư mục báo cáo HTML vì là sản phẩm bắt buộc của HW05)
+jmeter.log
+*.tmp
+*.bak
+
+# Node / Python / Local dependencies
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+
+# Environment & secrets
+.env
+.env.local
+
+# Packaged submission archives
+*.zip
