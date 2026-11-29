@@ -106,13 +106,19 @@ Qua rà soát trực tiếp `eshop-sut/backend/server.js` và `eshop-sut/backend
 
 ### 3.1 Cấu hình 3 Test Plans & 3 Góc nhìn Báo cáo (Report Views)
 
-*Quy ước đặt tên bắt buộc: `{StudentID}_{ScenarioType}_{YYYYMMDD}`.*
+*Quy ước đặt tên bắt buộc: `{StudentID}_{ScenarioType}_{YYYYMMDD}`. Các tham số dưới đây được chọn phù hợp với môi trường máy cá nhân chạy đồng thời JMeter (CLI Non-GUI) và backend SUT (Node.js đơn luồng + SQLite3 mặc định chưa bật WAL, trong đó 4/5 bước của luồng E2E có thao tác ghi DB).*
 
-| Kịch bản | Tên tệp Test Plan | Số VU / Threads | Ramp-up | Duration / Loops | Think-time | Listener / Report View (không trùng lặp) |
+| Kịch bản | Tên tệp Test Plan | Số VU / Threads | Ramp-up | Duration | Think-time (Uniform Random) | Listener / Report View (không trùng lặp) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Load** | `[StudentID]_Load_[YYYYMMDD].jmx` | `[...]` | `[...]` | `[...]` | `[...]` | `[VD: Summary Report]` |
-| **Stress** | `[StudentID]_Stress_[YYYYMMDD].jmx` | `[...]` | `[...]` | `[...]` | `[...]` | `[VD: Aggregate Report]` |
-| **Spike** | `[StudentID]_Spike_[YYYYMMDD].jmx` | `[...]` | `[...]` | `[...]` | `[...]` | `[VD: View Results Tree]` |
+| **Load** | `[StudentID]_Load_[YYYYMMDD].jmx` | `20` | `40 s` (`0.5 VU/s`) | `180 s` (3 phút) | `1000–2000 ms` (TB `1.5 s`) | `Summary Report` |
+| **Stress** | `[StudentID]_Stress_[YYYYMMDD].jmx` | `150` | `150 s` (`1 VU/s`) | `240 s` (4 phút) | `300–700 ms` (TB `0.5 s`) | `Aggregate Report` |
+| **Spike** | `[StudentID]_Spike_[YYYYMMDD].jmx` | `120` | `5 s` (`24 VU/s`) | `90 s` (1.5 phút) | `200–500 ms` (TB `0.35 s`) | `View Results Tree` *(Errors Only; chạy CLI)* |
+
+**Lý do chọn tham số cho từng kịch bản:**
+
+- **Load (`20 VUs`, ramp-up `40s`, think-time `1–2s`, chạy `3 phút`):** Mô phỏng tải quản trị thực tế ở mức ổn định (~12–15 RPS). Ramp-up `40s` đưa tải vào mượt mà, tránh spike giả lúc khởi động; think-time `1–2s` phản ánh thao tác nhập/xác nhận của admin và giữ tranh chấp ghi SQLite trong ngưỡng chịu được (kỳ vọng tỷ lệ lỗi ≈ 0%).
+- **Stress (`150 VUs`, ramp-up `150s`, think-time `0.3–0.7s`, chạy `4 phút`):** Tăng dần `1 VU/s` qua `150s` rồi giữ đỉnh `90s` để quan sát rõ điểm uốn tăng độ trễ `p95` và ngưỡng gãy (`SQLITE_BUSY` / HTTP 500) trên SQLite3 mà không làm treo máy cá nhân do JMeter quá tải.
+- **Spike (`120 VUs`, ramp-up `5s`, think-time `0.2–0.5s`, chạy `1.5 phút`):** Ramp-up cực ngắn (`5s`) dồn 120 VU vào gần như tức thời để kiểm tra phản ứng của Node event loop và khóa ghi SQLite trước xung tải đột biến, đồng thời đánh giá khả năng phục hồi trong `85s` còn lại. Listener `View Results Tree` chỉ lưu lỗi hoặc chạy Non-GUI để tránh tràn RAM.
 
 ### 3.2 Rà soát & Chỉnh sửa bởi Con người (Human Review & Fix)
 
@@ -148,7 +154,12 @@ Qua rà soát trực tiếp `eshop-sut/backend/server.js` và `eshop-sut/backend
 
 ### 3.5 Kiểm thử Độ bền (Endurance / Soak Test — 10–15 phút) & Ngưỡng chịu tải bền bỉ
 
-- **Cấu hình chạy:** `[Số VU, thời lượng 10–15 phút, think-time]`
+- **Cấu hình chạy đề xuất:**
+  - **Số VU / Threads:** `30` *(cao hơn mức Load `1.5×` nhưng dưới ngưỡng gãy Stress; có thể tinh chỉnh sau khi có kết quả đo Load/Stress thực tế trên máy)*
+  - **Ramp-up:** `60 s` (`0.5 VU/s`)
+  - **Think-time:** `Uniform Random Timer` `1000–2000 ms` (TB `1.5 s`)
+  - **Thời gian chạy (Duration):** `720 s` (`12 phút` — nằm trong khung 10–15 phút của đề bài: 1 phút ramp-up + 11 phút giữ tải bền bỉ)
+  - **Lý do chọn:** Duy trì tải ghi/đọc đều đặn trong thời gian đủ dài để bộc lộ rò rỉ bộ nhớ (memory leak), suy giảm độ trễ `p95` theo thời gian, hoặc tích tụ tranh chấp ghi SQLite trên phần cứng cá nhân.
 - **Ngưỡng chịu tải bền bỉ xác định thực nghiệm trên phần cứng cá nhân:**
   - Maximum stable RPS: `[...]` req/s
   - p95 / p99 latency ổn định: `[...]` ms / `[...]` ms

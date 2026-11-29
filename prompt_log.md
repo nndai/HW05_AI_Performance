@@ -70,3 +70,33 @@ thư mục work là thư mục làm việc và sẽ nộp thư mục đó, tạo
 
 Đã tự động cập nhật lượt 2 vào prompt_log.md và chưa thực hiện git commit.
 ```
+
+
+## Lượt 3
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 00:50:25 (UTC+07:00)
+
+### Prompt
+
+```text
+chọn tham số thực tế gồm số thread, ramp-up, think-time, thời gian chạy cho 3 kịch bản load, stress, spike và 1 kịch bản endurance 10 đến 15 phút trên máy cá nhân, giải thích ngắn lý do chọn từng tham số,  thêm những thông tin cần thiết vào report nếu có
+```
+
+### Output
+
+```text
+Đã đề xuất bộ tham số thực tế cho 4 kịch bản trên máy cá nhân (chạy đồng thời JMeter CLI Non-GUI và backend EShop dùng Node.js đơn luồng + SQLite3 mặc định chưa bật WAL, trong đó 4/5 bước luồng E2E có thao tác ghi DB) và cập nhật trực tiếp vào Mục 3.1 và Mục 3.5 của Report.md:
+
+1. Load (Summary Report): 20 threads | Ramp-up 40s (0.5 VU/s) | Think-time 1000–2000 ms (TB 1.5s) | Duration 180s (3 phút).
+   - Lý do: Mô phỏng tải quản trị thực tế (~12–15 RPS), vào tải mượt tránh spike giả lúc khởi động, giữ tranh chấp ghi SQLite trong ngưỡng ổn định (kỳ vọng error rate ≈ 0%).
+2. Stress (Aggregate Report): 150 threads | Ramp-up 150s (1 VU/s) | Think-time 300–700 ms (TB 0.5s) | Duration 240s (4 phút).
+   - Lý do: Tăng tải đều 1 VU/s và giữ đỉnh 90s để thấy rõ điểm uốn p95 và ngưỡng gãy SQLite (SQLITE_BUSY / HTTP 500) mà không làm treo máy cá nhân do JMeter quá tải.
+3. Spike (View Results Tree — Errors Only, chạy CLI): 120 threads | Ramp-up 5s (24 VU/s) | Think-time 200–500 ms (TB 0.35s) | Duration 90s (1.5 phút).
+   - Lý do: Ramp-up cực ngắn 5s tạo xung tải đột ngột dồn đồng thời vào Node event loop và khóa ghi SQLite, quan sát khả năng chịu xung và tự hồi phục trong 85s còn lại.
+4. Endurance / Soak: 30 threads | Ramp-up 60s (0.5 VU/s) | Think-time 1000–2000 ms (TB 1.5s) | Duration 720s (12 phút — trong khung 10–15 phút).
+   - Lý do: Cao hơn mức Load 1.5x nhưng dưới ngưỡng gãy Stress để duy trì áp lực đều trong thời gian dài, phát hiện memory leak, độ trôi p95 và xác định ngưỡng chịu tải bền bỉ thực nghiệm trên phần cứng cá nhân.
+
+Đã cập nhật Report.md, tự động ghi log lượt 3 vào prompt_log.md và chưa commit.
+```
