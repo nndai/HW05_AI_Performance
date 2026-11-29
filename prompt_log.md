@@ -127,3 +127,39 @@ commit chuẩn feat(), docs(), và tạo file csv data-driven cho luồng admin 
 
 Đã tự động ghi log lượt 4 vào prompt_log.md. Tệp data/admin_categories.csv và log lượt 4 chưa được commit (chờ yêu cầu commit bước kế tiếp).
 ```
+
+
+## Lượt 5
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 00:58:42 (UTC+07:00)
+
+### Prompt
+
+```text
+commit, tạo file jmeter <mssv>_Load_<yyyymmdd>.jmx với mssv là 23120226 chạy luồng e2e trên, đọc dữ liệu từ file csv vừa tạo, trích xuất token và catId bằng json extractor, gắn assertion kiểm tra status và response, chỉ dùng listener summary report, check kỹ yêu cầu hw5
+```
+
+### Output
+
+```text
+1. Đã commit thay đổi của lượt trước:
+   - Commit: 7daa2f7 — feat(data): add data-driven CSV for admin category management workflow (data/admin_categories.csv và prompt_log.md).
+
+2. Đã tạo và kiểm tra hợp lệ XML cho tệp JMeter Load Test Plan: 23120226_Load_20261130.jmx (đúng quy ước {StudentID}_{ScenarioType}_{YYYYMMDD} theo ngày hệ thống 20261130):
+   - HTTP Request Defaults: http://localhost:3000 (UTF-8, connect timeout 5000ms, response timeout 15000ms).
+   - CSV Data Set Config: đọc data/admin_categories.csv (UTF-8, ignoreFirstLine=true, recycle=true) với 4 biến email,password,categoryName,updatedCategoryName.
+   - Thread Group (Load): 20 threads, ramp-up 40s, duration 180s (scheduler=true, loops=-1), on_sample_error=startnextloop.
+   - Think-time: Uniform Random Timer 1000–2000 ms.
+   - 5 HTTP Samplers tuần tự:
+     1) 01_POST_Login (POST /api/login) — JSON Extractor trích $.token -> token; Assert HTTP 200 & body chứa "Login successful", "token", "admin".
+     2) 02_GET_Categories (GET /api/categories) — Assert HTTP 200 & body chứa danh mục seed ("Điện thoại", "Laptop").
+     3) 03_POST_Create_Category (POST /api/categories, Bearer ${token}) — JSON Extractor trích $.id -> catId; Assert HTTP 200 & body chứa "Category created", "id".
+     4) 04_PUT_Update_Category (PUT /api/categories/${catId}, Bearer ${token}) — Assert HTTP 200 & body chứa "Category updated".
+     5) 05_DELETE_Category (DELETE /api/categories/${catId}, Bearer ${token}) — Assert HTTP 200 & body chứa "Category deleted".
+   - Listener: chỉ sử dụng duy nhất Summary Report (để Stress/Spike dùng 2 loại khác không trùng lặp theo yêu cầu HW05).
+   - Đã kiểm tra XML well-formed (5 Samplers, 2 JSON Extractors, 10 Response Assertions, 1 Listener).
+
+Đã tự động ghi log lượt 5 vào prompt_log.md. Tệp 23120226_Load_20261130.jmx và log lượt 5 chưa được commit.
+```
