@@ -100,3 +100,30 @@ chọn tham số thực tế gồm số thread, ramp-up, think-time, thời gian
 
 Đã cập nhật Report.md, tự động ghi log lượt 3 vào prompt_log.md và chưa commit.
 ```
+
+
+## Lượt 4
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 00:53:35 (UTC+07:00)
+
+### Prompt
+
+```text
+commit chuẩn feat(), docs(), và tạo file csv data-driven cho luồng admin quản lý danh mục, gồm cột email, password, categoryName, updatedCategoryName, dùng tài khoản admin seed sẵn trong database.js, tạo khoảng 20 dòng dữ liệu
+```
+
+### Output
+
+```text
+1. Đã commit thay đổi của lượt trước theo chuẩn Conventional Commits:
+   - Commit: aff3794 — docs(report): add realistic parameters for Load, Stress, Spike, and Endurance scenarios (gồm Report.md và prompt_log.md).
+
+2. Đã tạo tệp dữ liệu data-driven: data/admin_categories.csv
+   - Header: email,password,categoryName,updatedCategoryName
+   - Số dòng dữ liệu: 20 dòng (không trùng 3 danh mục seed sẵn Điện thoại, Laptop, Phụ kiện; không chứa dấu phẩy nội bộ; mã hóa UTF-8).
+   - Tài khoản sử dụng: admin@eshop.com / Admin123! (tài khoản admin seed sẵn trong eshop-sut/backend/database.js).
+
+Đã tự động ghi log lượt 4 vào prompt_log.md. Tệp data/admin_categories.csv và log lượt 4 chưa được commit (chờ yêu cầu commit bước kế tiếp).
+```
