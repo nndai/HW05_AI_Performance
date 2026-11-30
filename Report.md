@@ -209,7 +209,12 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 ### 3.6 Video Demo & Báo cáo lỗi / Vấn đề hiệu năng (GitHub Issues)
 
 - **Link Video Demo (YouTube Unlisted, ≥ 6 phút, thuyết minh tiếng Việt, hiển thị công cụ + resource monitor cùng khung hình):** `[Điền link YouTube]`
-- **Danh sách GitHub Issues đã ghi nhận (nếu có):** `[Bảng liệt kê Issue ID, mô tả, ảnh chụp màn hình và đường dẫn]`
+- **Danh sách GitHub Issues đã ghi nhận:** nội dung chi tiết (cách tái hiện, số liệu) nằm trong `bug_reports.md`.
+
+| Issue | Mô tả | Mức độ | Link / ảnh chụp |
+| :---: | :--- | :---: | :--- |
+| 1 | `FR-02`: khóa tài khoản sau 2 lần sai (`login_attempts + 2` ở `server.js` dòng 54) thay vì 3 lần | Medium | `[Điền link issue + ảnh]` |
+| 2 | Độ trễ vượt 500 ms khi Stress từ ~138 VUs (5,253 mẫu vi phạm, Max 1,322 ms, p95 802 ms) | High | `[Điền link issue + ảnh]` |
 
 ---
 
@@ -217,19 +222,57 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 
 ### 4.1 Kết quả phân tích từ AI & Ngưỡng hiệu năng đề xuất
 
-> `[Tóm tắt hoặc trích dẫn phân tích của AI dựa trên các tệp log .jtl thô và các ngưỡng hiệu năng AI đề xuất.]`
+> *Ghi chú: Phần dưới đây là kết quả phân tích của AI (Antigravity) đọc trực tiếp từ 4 tệp `.jtl` thô trong `results/` (chưa đọc `statistics.json` hay `Report.md` ở thời điểm phân tích).*
+
+#### a) Tóm tắt hiệu năng & Bottleneck AI chỉ ra từ 4 tệp `.jtl` thô
+
+1. **Số liệu tổng hợp tính trực tiếp từ raw `.jtl`:**
+   - **Load (`2,128` samples, `178.13 s`):** `11.95 RPS`, `Mean = 8.00 ms`, `Med = 10.00 ms`, `p90 = 14.00 ms`, `p95 = 16.00 ms`, `p99 = 19.00 ms`, `Max = 51 ms`, `0.00%` lỗi.
+   - **Stress (`34,735` samples, `239.00 s`):** `145.33 RPS`, `Mean = 209.47 ms`, `Med = 101.00 ms`, `p90 = 652.00 ms`, `p95 = 802.00 ms`, `p99 = 979.00 ms`, `Max = 1,322 ms`, `5,254` lỗi (`15.13%` gồm `5,253` lỗi `DurationAssertion > 500 ms` và `1` lỗi `HTTP 403` từ `TD_03`; `0` lỗi HTTP trên luồng chính). Điểm vi phạm SLA `500 ms` đầu tiên xuất hiện tại `+135.84 s` (`138` active VUs, `01_POST_Login = 514 ms`).
+   - **Spike (`16,192` samples, `89.00 s`):** `181.94 RPS`, `Mean = 292.73 ms`, `Med = 293.00 ms`, `p90 = 402.00 ms`, `p95 = 434.00 ms`, `p99 = 487.00 ms`, `Max = 609 ms`, `0.00%` lỗi.
+   - **Endurance (`13,722` samples, `717.58 s`):** `19.12 RPS`, `Mean = 8.02 ms`, `Med = 10.00 ms`, `p90 = 14.00 ms`, `p95 = 16.00 ms`, `p99 = 21.00 ms`, `Max = 61 ms`, `0.00%` lỗi (ổn định suốt 12 phút, `GET_BytesAvg` giữ quanh `990–1,087 B`).
+2. **Bottleneck chính được AI xác định:**
+   - **Nghẽn khóa ghi SQLite từ `> 90–120 VUs`:** `AvgConn` chỉ `0.02–0.06 ms` và `AvgLat ≈ Mean`, loại trừ nghẽn kết nối TCP. Sau `~180 RPS`, rollback journal khóa toàn file khi ghi khiến throughput tụt dần (`182.95 → 164.61 RPS` ở `[210–240s]`) và đẩy `p95` lên `924.4 ms`.
+   - **Hiệu ứng phình payload `02_GET_Categories` khi ghi lỗi SLA:** Trong Stress có `7,748` `POST` nhưng chỉ `3,904` `DELETE` (tồn dư `3,844` bản ghi do `startnextloop`), làm `bytes` trung bình của `GET /api/categories` tăng từ `815 B` (`[0–30s]`) lên `203,523 B` (`[210–240s]`, `Max = 232,413 B`).
+   - **Độ trễ hàng đợi đồng đều khi xung Spike (`120 VUs`):** Cả 5 endpoint đều chịu `~280 ms` chờ hàng đợi (`Mean = 282.84–296.47 ms`).
+
+#### b) Ngưỡng SLA AI đề xuất cho từng nhóm Endpoint
+
+| Nhóm Endpoint | Endpoint trong luồng | SLA tải thường (`≤ 30–60 VUs`) | SLA tải đỉnh / Spike (`≤ 120 VUs`) | Error Rate & Throughput mục tiêu |
+| :--- | :--- | :--- | :--- | :--- |
+| **Auth-heavy** | `POST /api/login` *(+ verify JWT)* | `p95 ≤ 20 ms`, `p99 ≤ 40 ms` | `p95 ≤ 450 ms`, `p99 ≤ 500 ms` | `0.00%` lỗi *(trừ test khóa `403`)* |
+| **Read-heavy** | `GET /api/categories` | `p95 ≤ 15 ms`, `p99 ≤ 30 ms` | `p95 ≤ 450 ms`, `p99 ≤ 500 ms` *(kèm phân trang)* | `0.00%` lỗi |
+| **Transactional** | `POST` / `PUT` / `DELETE /api/categories` | `p95 ≤ 30 ms`, `p99 ≤ 50 ms` | `p95 ≤ 500 ms`, `p99 ≤ 600 ms` | `≤ 0.10%` lỗi; bền bỉ `~20–90 RPS` |
+
+#### c) 7 Giải pháp tối ưu hóa AI đề xuất & Mức cải thiện dự kiến
+
+| STT | Nhóm giải pháp | Đề xuất tối ưu hóa cụ thể | Cơ chế giải quyết Bottleneck | Cải thiện `p95` & `Error Rate` dự kiến |
+| :---: | :--- | :--- | :--- | :--- |
+| **1** | **Cơ sở dữ liệu (SQLite Tuning)** | Bật `PRAGMA journal_mode = WAL;`, `PRAGMA synchronous = NORMAL;`, `PRAGMA busy_timeout = 5000;` khi khởi tạo DB. | Cho phép đọc song song với ghi (không chặn `GET` khi đang `POST`/`PUT`/`DELETE`) và giảm chi phí fsync mỗi transaction. | `p95` Transactional giảm `~40–60%` dưới Stress (`915 ms → ~350–500 ms`); `p95` Read-heavy giảm `~50–70%`; `Error rate` SLA `500 ms` giảm từ `15.13%` xuống `< 3–5%`. |
+| **2** | **Truy vấn & Schema (Pagination + Index)** | Bổ sung phân trang (`?page=&limit=`, mặc định `limit=50`) cho `GET /api/categories` và tạo `UNIQUE INDEX idx_users_email ON users(email)`. | Chặn phình payload `GET` (`815 B → 232 KB`) khi dữ liệu tăng đột biến và loại bỏ full table scan khi tra cứu email lúc login. | `p95` `GET /api/categories` giảm `~60–80%` ở pha Stress cuối (`619 ms → ~120–200 ms`), `Error rate` `GET` giảm từ `8.84%` xuống `< 1%`; `p95` Login giảm `~10–20%` khi bảng `users` lớn. |
+| **3** | **Caching (In-Memory Read Cache)** | Dùng cache RAM (ví dụ `node-cache` hoặc `Map` TTL 30–60s) cho `GET /api/categories`, tự động invalidate cache ngay khi `POST`/`PUT`/`DELETE /api/categories` thành công. | Phục vụ lượt đọc danh mục từ RAM thay vì chạm SQLite và serialize lại toàn bảng mỗi request. | `p95` Read-heavy dưới Spike/Stress giảm `~75–90%` (`422–619 ms → ~20–80 ms`); giảm áp lực I/O SQLite, giúp `Error rate` toàn luồng giảm thêm `~2–3%`. |
+| **4** | **Xác thực & Ghi thừa (Conditional Update + RBAC)** | Trong `POST /api/login`, chỉ chạy `UPDATE users SET login_attempts = 0, locked_until = NULL` khi `user.login_attempts > 0 \|\| user.locked_until !== null`; đồng thời thêm middleware kiểm tra `req.user.role === 'admin'` (`FR-12`). | Loại bỏ thao tác ghi SQLite trên 100% lượt đăng nhập hợp lệ (biến thành pure-read + `jwt.sign`) và vá lỗ hổng phân quyền admin. | `p95` `01_POST_Login` giảm `~50–70%` dưới Stress/Spike (`445–533 ms → ~120–200 ms`); `Error rate` SLA của Login giảm từ `6.02%` xuống `< 0.5%`. |
+| **5** | **Xác thực & Phiên (JWT Verification Cache / Token Reuse)** | Rút gọn payload JWT (chỉ giữ `id, role`), bật cache kết quả `jwt.verify` theo chữ ký token (TTL ngắn 30s) hoặc tái sử dụng token theo phiên ở client thay vì login lại mỗi iteration. | Giảm tải CPU xác thực chữ ký HMAC lặp lại và cắt giảm số request `POST /api/login` dư thừa ở tải cao. | Giảm `~30–50%` lưu lượng vào `/api/login` trong kịch bản thực tế; `p95` tổng luồng dưới Spike giảm thêm `~10–15%`. |
+| **6** | **Kiến trúc API (Input Validation + Bulk CRUD)** | Validate dữ liệu đầu vào (`name` không rỗng, độ dài hợp lệ) tại tầng Express trước khi chạm DB, và bổ sung endpoint `POST /api/categories/bulk` (hoặc gộp transaction) cho tác vụ quản trị hàng loạt. | Tránh ghi rác vào SQLite khi payload lỗi và gom nhiều `INSERT` vào 1 transaction (`BEGIN...COMMIT`) thay vì fsync từng dòng. | Giảm `~15–25%` request ghi lỗi chạm DB và giảm `~30–40%` độ trễ tổng khi tạo nhiều danh mục; giảm tỷ lệ lỗi `500`/timeout thêm `~1–2%`. |
+| **7** | **Kiến trúc hệ thống (Database Connection Pool / Migration)** | Triển khai SQLite Connection Pool (`poolSize = 10`) hoặc chuyển sang **PostgreSQL + `pg.Pool`** kết hợp rate-limiter / queue bảo vệ ngưỡng tải ghi `> 100 VUs`. | Khắc phục trần ghi đơn luồng ở mức tệp của SQLite3 khi đồng thời nhiều admin thao tác ghi ở cường độ Stress/Spike. | Nếu chuyển PostgreSQL (`row-level locking`), `p95` ghi ở `150 VUs` giảm `~60–75%` (`915 ms → ~200–300 ms`), `Error rate` SLA `500 ms` giảm từ `15.13%` về `< 1%`. *(Lưu ý: sinh viên tự phản biện tính khả thi của từng ý ở Mục 4.3).* |
 
 ### 4.2 Phản biện & Săn lỗi hiểu sai (Misinterpretation Hunt)
 
 | STT | Nội dung / Chỉ số AI phân tích sai | Giá trị AI nêu | Giá trị đúng trích từ raw `.jtl` | Giải thích nguyên nhân sai lệch |
 | :---: | :--- | :---: | :---: | :--- |
-| 1 | `[...]` | `[...]` | `[...]` | `[...]` |
+| 1 | `[Sinh viên đối chiếu Mục 4.1 với tệp .jtl thô / HTML report để ghi nhận sai lệch nếu có]` | `[...]` | `[...]` | `[...]` |
 
 ### 4.3 Đánh giá các đề xuất tối ưu hóa của AI (Feasible vs. Hallucinated)
 
 | STT | Đề xuất tối ưu hóa của AI | Phân loại | Lập luận gắn với kiến trúc thực tế của EShop (Node.js + Express + SQLite3) |
 | :---: | :--- | :---: | :--- |
-| 1 | `[VD: Bật SQLite WAL mode]` | `[Feasible / Hallucinated]` | `[...]` |
+| **1** | Bật SQLite WAL mode + `synchronous = NORMAL` + `busy_timeout` | `[Feasible / Hallucinated]` | `[Sinh viên đánh giá dựa trên database.js / sqlite3]` |
+| **2** | Phân trang `GET /api/categories` + `INDEX` trên `users(email)` | `[Feasible / Hallucinated]` | `[Sinh viên đánh giá dựa trên server.js & schema bảng users/categories]` |
+| **3** | In-memory Cache (`node-cache` / `Map`) cho `GET /api/categories` | `[Feasible / Hallucinated]` | `[Sinh viên đánh giá tính nhất quán dữ liệu & single-instance Node]` |
+| **4** | Chỉ `UPDATE users` khi `login_attempts > 0` ở `/api/login` + check `role === 'admin'` (`FR-12`) | `[Feasible / Hallucinated]` | `[Sinh viên đối chiếu server.js dòng 46–52 & 100–110]` |
+| **5** | Cache kết quả `jwt.verify` / tái sử dụng JWT token theo phiên | `[Feasible / Hallucinated]` | `[Sinh viên đánh giá chi phí thực tế của jwt.verify HS256 vs. I/O DB]` |
+| **6** | Input validation sớm + Bulk CRUD transaction trong SQLite | `[Feasible / Hallucinated]` | `[Sinh viên đánh giá mức độ phù hợp với API spec & frontend-admin]` |
+| **7** | SQLite Connection Pool (`poolSize = 10`) hoặc chuyển PostgreSQL + `pg.Pool` | `[Feasible / Hallucinated]` | `[Sinh viên phân tích xem connection pool cho SQLite có giải quyết được single-writer lock không, hay migration sang Postgres là khả thi/vượt phạm vi]` |
 
 ---
 

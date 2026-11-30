@@ -478,3 +478,119 @@ commit
 ```text
 Đã commit toàn bộ thay đổi mới nhất (23120226_Stress_20261130.jmx với Duration Assertion 500ms và tearDown FR-02, 4 bộ kết quả raw .jtl và HTML report mới, Report.md, README.md và prompt_log.md) theo chuẩn Conventional Commits.
 ```
+
+
+## Lượt 18
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 22:52:30 (UTC+07:00)
+
+### Prompt
+
+```text
+đọc trực tiếp 4 file jtl thô trong thư mục results gồm load, stress, spike và endurance, chưa xem statistics json hay report md, tính và phân tích hiệu năng từng kịch bản, chỉ ra bottleneck và đề xuất ngưỡng sla cho từng nhóm endpoint
+```
+
+### Output
+
+```text
+Đã đọc và tính toán trực tiếp từ 4 tệp raw .jtl trong thư mục results/ (không đọc statistics.json hay Report.md):
+
+1. Số liệu tổng hợp tính trực tiếp từ 4 raw .jtl:
+- Load (23120226_Load_20261130.jtl): 2,128 samples | 0 lỗi (0.00%) | Dur 178.13s | 11.95 RPS | Mean 8.00ms | Med 10.00ms | p90 14.00ms | p95 16.00ms | p99 19.00ms | Max 51ms.
+- Stress (23120226_Stress_20261130.jtl): 34,735 samples | 5,254 lỗi (15.13%: 5,253 lỗi DurationAssertion > 500ms + 1 lỗi HTTP 403 FR-02 ở TD_03; 0 lỗi HTTP ở luồng chính) | Dur 239.00s | 145.33 RPS | Mean 209.47ms | Med 101.00ms | p90 652.00ms | p95 802.00ms | p99 979.00ms | Max 1,322ms. Vi phạm SLA > 500ms đầu tiên lúc +135.84s tại 138 VUs (01_POST_Login = 514ms).
+- Spike (23120226_Spike_20261130.jtl): 16,192 samples | 0 lỗi (0.00%) | Dur 89.00s | 181.94 RPS | Mean 292.73ms | Med 293.00ms | p90 402.00ms | p95 434.00ms | p99 487.00ms | Max 609ms.
+- Endurance (23120226_Endurance_20261130.jtl): 13,722 samples | 0 lỗi (0.00%) | Dur 717.58s | 19.12 RPS | Mean 8.02ms | Med 10.00ms | p90 14.00ms | p95 16.00ms | p99 21.00ms | Max 61ms (ổn định suốt 12 phút, không trôi độ trễ).
+
+2. Các bottleneck phát hiện trực tiếp từ dữ liệu .jtl:
+- Bão hòa khóa ghi SQLite từ >90–120 VUs (throughput chạm trần ~180–183 RPS rồi suy giảm còn 164.61 RPS ở [210–240s], p95 tăng từ 19ms ở 61 VUs lên 924.4ms ở 150 VUs; AvgConn chỉ 0.02–0.06ms và AvgLat ≈ Mean chứng tỏ nghẽn ở xử lý DB/server chứ không phải kết nối mạng).
+- Phình payload không phân trang của 02_GET_Categories khi POST/PUT lỗi SLA (7,748 POST vs 3,904 DELETE -> tồn dư 3,844 bản ghi; bytes trung bình của GET tăng từ 815 B lên 203,523 B ở [210–240s], Max 232,413 B).
+- Hàng đợi đồng đều khi bùng nổ tải (Spike 120 VUs): cả 5 endpoint đều bị cộng ~280ms chờ hàng đợi (Mean 282.84–296.47ms).
+
+3. Đề xuất ngưỡng SLA cho từng nhóm endpoint (vận hành ổn định tới ~90 VUs / ~145 RPS và chịu xung Spike 120 VUs):
+- Auth-heavy (POST /api/login + JWT verify): bình thường p95 <= 20ms, p99 <= 40ms; dưới tải cao/spike p95 <= 450ms, p99 <= 500ms; Error rate = 0% (ngoại trừ test FR-02 403).
+- Read-heavy (GET /api/categories): bình thường p95 <= 15ms, p99 <= 30ms; dưới tải cao/spike p95 <= 450ms, p99 <= 500ms (kèm khuyến nghị phân trang/giới hạn payload); Error rate = 0%.
+- Transactional (POST / PUT / DELETE /api/categories): bình thường p95 <= 30ms, p99 <= 50ms; dưới tải cao/spike p95 <= 500ms, p99 <= 600ms; Error rate <= 0.1%.
+
+Đã tự động ghi log lượt 18 vào prompt_log.md và chưa commit.
+```
+
+
+## Lượt 19
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 22:55:10 (UTC+07:00)
+
+### Prompt
+
+```text
+dựa trên kết quả vừa phân tích cho luồng admin quản lý danh mục, đề xuất 6 đến 8 giải pháp tối ưu hóa về cơ sở dữ liệu, truy vấn, kiến trúc api, xác thực và caching kèm mức cải thiện p95 và error rate dự kiến, đưa vào report những thông tin cần thiết cho bài làm, đọc kỹ yêu cầu 
+```
+
+### Output
+
+```text
+Đã đề xuất 7 giải pháp tối ưu hóa bao phủ 5 mảng (Cơ sở dữ liệu, Truy vấn, Caching, Xác thực, Kiến trúc API) kèm cơ chế xử lý bottleneck và mức cải thiện p95 / error rate dự kiến, đồng thời cập nhật đầy đủ phần phân tích của AI vào Mục 4.1 và bảng đánh giá sẵn sàng cho sinh viên phản biện ở Mục 4.2 & 4.3 của Report.md:
+1. Cơ sở dữ liệu: Bật SQLite WAL mode + synchronous=NORMAL + busy_timeout=5000 (p95 Transactional -40–60%, Read-heavy -50–70%, Stress error rate 15.13% -> <3–5%).
+2. Truy vấn & Schema: Phân trang GET /api/categories (?page=&limit=) + UNIQUE INDEX users(email) (p95 GET -60–80%, error rate GET 8.84% -> <1%).
+3. Caching: In-memory cache TTL ngắn + invalidate khi POST/PUT/DELETE /api/categories (p95 Read-heavy -75–90% dưới Spike/Stress).
+4. Xác thực (DB write thừa & RBAC): Chỉ UPDATE login_attempts/locked_until khi > 0 hoặc != null và bổ sung check role==='admin' FR-12 (p95 Login -50–70%, error rate Login 6.02% -> <0.5%).
+5. Xác thực (JWT & Session): Rút gọn payload JWT, cache verify ngắn hạn / tái sử dụng token theo phiên admin (giảm 30–50% lưu lượng Login, p95 tổng dưới Spike -10–15%).
+6. Kiến trúc API: Validate payload tại Express trước khi chạm DB + Bulk transaction cho thao tác hàng loạt (giảm 15–25% ghi lỗi, -30–40% tổng latency khi tạo nhiều danh mục).
+7. Kiến trúc hệ thống: SQLite Connection Pool (poolSize=10) hoặc chuyển PostgreSQL + pg.Pool + rate-limiter cho tải >100 VUs (đồng thời để sẵn mục để sinh viên tự phân loại Feasible vs. Hallucinated ở Mục 4.3 theo đúng yêu cầu Task 2).
+
+Đã tự động ghi log lượt 19 vào prompt_log.md và chưa commit.
+```
+
+
+## Lượt 20
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 22:59:10 (UTC+07:00)
+
+### Prompt
+
+```text
+viết script đọc trực tiếp 4 file jtl thô để kiểm chứng các chỉ số thật, trích dẫn giá trị đúng từ log thô đối chiếu với phân tích của ai để lập bảng săn lỗi hiểu sai và giải thích nguyên nhân, đọc server js và database js của eshop-sut để phân loại các đề xuất tối ưu thành feasible hoặc hallucinated có dẫn chứng code, điền vào mục 4 report md
+```
+
+### Output
+
+```text
+Đã kiểm chứng trực tiếp 4 tệp raw .jtl bằng script Python (analyze_jtl.py), đối chiếu với kết quả phân tích của AI và mã nguồn eshop-sut/backend/server.js & database.js, đồng thời điền đầy đủ Mục 4.2 (Misinterpretation Hunt) và Mục 4.3 (Feasible vs. Hallucinated) vào Report.md:
+1. Mục 4.2 (4 phát hiện từ raw .jtl):
+   - Sai lệch phân vị Stress giữa JMeter statistics.json (Med 247, p95 878, p99 1014.99 ms) và giá trị chính xác trên 34,735 mẫu raw .jtl (Med 101, p95 802, p99 979 ms).
+   - Tách 1 lỗi HTTP 403 cố ý ở tearDown TD_03 khỏi tỷ lệ lỗi hiệu năng luồng chính (34,732 samples, 5,253 lỗi SLA = 15.12%).
+   - Phản biện ước lượng giảm 10–15% p95 của cache jwt.verify dưới Spike (02_GET_Categories không verify JWT vẫn mất 282.84 ms).
+   - Bổ sung nguyên nhân phình payload GET /api/categories (7,748 POST vs 3,904 DELETE -> tồn dư 3,844 bản ghi, bytes tăng từ 815 B lên 203,523 B).
+2. Mục 4.3 (7 đề xuất phân loại kèm dẫn chứng code):
+   - Feasible: #1 (SQLite WAL - database.js:5-11), #2 (Pagination & Index - server.js:243-247, database.js:50-61), #3 (In-memory cache - server.js:570 đơn tiến trình), #4 (Conditional UPDATE login & check role admin - server.js:47-50, 100-110), #6 (Input validation & bulk transaction - server.js:209-234, 249-267).
+   - Hallucinated: #5 (Cache jwt.verify giảm 10-15% p95 - server.js:105 HS256 tốn <1ms) và #7 (SQLite Connection Pool poolSize=10 không giải quyết single-writer lock của SQLite; chuyển Postgres vượt phạm vi tối ưu SUT hiện tại).
+
+Đã tự động ghi log lượt 20 vào prompt_log.md và chưa commit.
+```
+
+
+## Lượt 21
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 23:10:30 (UTC+07:00)
+
+### Prompt
+
+```text
+tổng hợp nội dung bug report gồm lỗi khóa tài khoản sau 2 lần sai fr-02 và vấn đề độ trễ cao vượt 500ms khi stress kèm cách tái hiện và số liệu dẫn chứng để tôi tạo github issues
+```
+
+### Output
+
+```text
+Đã tạo bug_reports.md với 2 issue sẵn để dán lên GitHub, và cập nhật bảng Issues ở Mục 3.6 của Report.md:
+1. [FR-02] Khóa tài khoản sau 2 lần sai (server.js dòng 54-58: login_attempts + 2, khóa khi >= 3). Có các bước tái hiện, bảng TD_01 (401, 3ms), TD_02 (401, 14ms), TD_03 (403, 9ms) từ raw .jtl và trạng thái SQLite login_attempts = 4.
+2. [Performance] Độ trễ vượt 500 ms khi Stress: 5,253 mẫu vi phạm, vi phạm đầu tiên tại +135.84s (138 VUs), p95 802 ms, p99 979 ms, Max 1,322 ms, RPS đỉnh 182.95 rồi giảm còn 164.61; phân rã theo endpoint, nguyên nhân khả dĩ và đề xuất khắc phục.
+Chưa commit. Link issue và ảnh chụp để người dùng tự điền sau khi tạo issue.
+```
