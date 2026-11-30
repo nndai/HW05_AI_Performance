@@ -244,3 +244,29 @@ commit, tạo thêm file jmeter <mssv>_Endurance_<yyyymmdd>.jmx chạy tải ổ
 
 Đã tự động ghi log lượt 8 vào prompt_log.md. Tệp 23120226_Endurance_20261130.jmx và log lượt 8 chưa được commit.
 ```
+
+
+## Lượt 9
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 13:09:15 (UTC+07:00)
+
+### Prompt
+
+```text
+tôi đã sửa một vài điểm, cập nhật 5 lỗi sau vào bảng human review trong Report.md kèm nguyên nhân và cách đã sửa, 1 đường dẫn csv tương đối dễ lỗi file not found khi chạy từ thư mục khác, 2 gửi thừa header authorization ở GET categories và thiếu charset utf-8 ở POST PUT, 3 assertion yếu kiểm tra substring admin và tiếng việt có dấu dễ fail oan trên windows, 4 thiếu assertion tách riêng mã 403 login lockout, 5 hardcode threads rampup duration khó chạy smoke test, sau đó commit lại
+```
+
+### Output
+
+```text
+Đã đối chiếu trực tiếp diff của 4 tệp .jmx đã chỉnh sửa, cập nhật đầy đủ 5 lỗi vào bảng Mục 3.2 (Human Review & Fix) và đồng bộ tên 3 tệp Test Plan trong Mục 3.1 của Report.md:
+1. Đường dẫn CSV tương đối -> chuyển sang ${__P(csvFile,${__groovy(org.apache.jmeter.services.FileServer.getFileServer().getBaseDir())}/data/admin_categories.csv)}.
+2. Header Authorization thừa ở GET /api/categories và thiếu charset=UTF-8 ở POST/PUT -> bỏ Authorization ở GET, đổi Content-Type sang application/json; charset=UTF-8.
+3. Assertion substring yếu ("admin", tiếng Việt có dấu dễ fail oan trên Windows) -> chuyển sang JSONPathAssertion kiểm tra đúng trường JSON ($.message, $.token, $.user.role, $.id khớp ^\d+$).
+4. Thiếu assertion tách riêng mã 403 account lockout (FR-02) -> bổ sung ResponseAssertion "Assert Not Locked Out (FR-02)" kèm hướng dẫn reset lockout.
+5. Hardcode threads/rampup/duration -> tham số hóa bằng ${__P(threads,...)}, ${__P(rampup,...)}, ${__P(duration,...)} để chạy smoke test linh hoạt qua cờ -J.
+
+Đã ghi log lượt 9 vào prompt_log.md và commit toàn bộ các thay đổi (4 tệp .jmx, Report.md, prompt_log.md).
+```
