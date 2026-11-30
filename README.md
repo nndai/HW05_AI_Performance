@@ -2,7 +2,7 @@
 
 - **Môn học:** Kiểm thử phần mềm (Software Testing)
 - **Mã bài tập:** HW05-AI
-- **Sinh viên thực hiện:** `[Họ và tên]` — MSSV: `[StudentID]`
+- **Sinh viên thực hiện:** `[Họ và tên]` — MSSV: `23120226`
 - **Hệ thống được kiểm thử (SUT):** EShop (`http://localhost:3000`) — [eshop-sut](https://github.com/ttbhanh/eshop-sut)
 - **Kho GitHub công khai:** `[Điền link GitHub repository]`
 - **Video Demo (YouTube Unlisted, ≥ 6 phút):** `[Điền link YouTube]`
@@ -17,8 +17,8 @@
 | **Luồng E2E kiểm thử** | Admin quản lý danh mục: Đăng nhập → Xem danh sách danh mục → Tạo danh mục → Sửa danh mục → Xóa danh mục |
 | **Các nhóm endpoint đã bao phủ** | **Auth-heavy** (`POST /api/login`, JWT `authenticateToken`), **Read-heavy** (`GET /api/categories`), **Transactional** (`POST` / `PUT` / `DELETE /api/categories`) |
 | **Ánh xạ FR (SRS/Đề bài)** | `FR-02` (Đăng nhập & khóa tài khoản), `FR-12` (Kiểm soát truy cập), `FR-14` (Quản lý danh mục CRUD) |
-| **Các kịch bản đã chạy** | `[ ] Load` / `[ ] Stress` / `[ ] Spike` / `[ ] Endurance (10–15 phút)` |
-| **Ngưỡng chịu tải bền bỉ (Endurance threshold)** | `[Cập nhật sau khi chạy Endurance test: Max stable RPS, p95/p99, Error rate, RAM/CPU ceiling]` |
+| **Các kịch bản đã chạy** | `[x] Load (3p)` / `[x] Stress (4p)` / `[x] Spike (1.5p)` / `[x] Endurance (12p)` |
+| **Ngưỡng chịu tải bền bỉ (Endurance threshold)** | `19.14 RPS` toàn phiên (`~20.0 RPS` ổn định), `p95 = 16.00 ms`, `p99 = 30.00 ms`, `0.00%` lỗi (`13,739` samples), RAM ceiling `62.74 MB` (cuối phiên `49.52 MB`, không memory leak), CPU peak `0.62%` |
 | **Số lượng lỗi / vấn đề hiệu năng** | `[Cập nhật số lượng & link GitHub Issues]` |
 | **Video Demo** | `[Điền link YouTube Unlisted]` |
 
@@ -44,8 +44,8 @@
 - [x] `Report.md` *(sẽ xuất `Report.pdf` khi nộp)* — Báo cáo kiểm thử hiệu năng chính
 - [x] `prompt_log.md` — Nhật ký tương tác AI theo từng lượt
 - [x] `.gitignore` — Cấu hình bỏ qua tệp tạm
-- [ ] Test plans (`{StudentID}_Load_{YYYYMMDD}`, `Stress`, `Spike`) + dữ liệu CSV
-- [ ] 3 tệp log `.jtl` thô & 3 thư mục báo cáo HTML (cùng kết quả Endurance test)
+- [x] Test plans (`23120226_Load_20261130.jmx`, `Stress`, `Spike`, `Endurance`) + dữ liệu CSV (`data/admin_categories.csv`)
+- [x] 4 tệp log `.jtl` thô (`results/`) & 4 thư mục báo cáo HTML (`reports/`)
 - [ ] Ảnh chụp màn hình trình giám sát tài nguyên & báo cáo phần cứng (`dxdiag`)
 - [ ] AI Audit Report & AI Critique (200–300 từ, Markdown + PDF)
 - [ ] `git_commit_log.txt` — Nhật ký Git commit

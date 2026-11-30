@@ -12,8 +12,9 @@ ehthumbs.db
 *~
 
 # JMeter runtime logs & temporary files
-# (Lưu ý: KHÔNG ignore .jmx, .csv, .jtl và thư mục báo cáo HTML vì là sản phẩm bắt buộc của HW05)
+# (Lưu ý: KHÔNG ignore .jmx, .csv, .jtl chính thức và thư mục báo cáo HTML vì là sản phẩm bắt buộc của HW05)
 jmeter.log
+results/*smoke*.jtl
 *.tmp
 *.bak
 

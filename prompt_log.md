@@ -270,3 +270,137 @@ tôi đã sửa một vài điểm, cập nhật 5 lỗi sau vào bảng human r
 
 Đã ghi log lượt 9 vào prompt_log.md và commit toàn bộ các thay đổi (4 tệp .jmx, Report.md, prompt_log.md).
 ```
+
+
+## Lượt 10
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 13:15:20 (UTC+07:00)
+
+### Prompt
+
+```text
+viết cho tôi các lệnh chạy jmeter non-gui xuất đủ raw jtl và thư mục html report cho từng kịch bản, kèm các bước và câu lệnh reset login lockout giữa các lần chạy stress và spike
+```
+
+### Output
+
+```text
+Đã cung cấp bộ lệnh PowerShell chạy JMeter Non-GUI xuất đủ raw .jtl và thư mục HTML report cho cả 4 kịch bản (kèm lệnh smoke test nhanh bằng cờ -J):
+- Chuẩn bị thư mục results/ và reports/ trong 2026.HW05.PerformanceTesting_work.
+- Smoke test: jmeter -n -t 23120226_Load_20261130.jmx -Jthreads=2 -Jrampup=2 -Jduration=20 -l results/smoke_raw.jtl
+- Load: jmeter -n -t 23120226_Load_20261130.jmx -l results/23120226_Load_20261130.jtl -e -o reports/load_html
+- Stress: jmeter -n -t 23120226_Stress_20261130.jmx -l results/23120226_Stress_20261130.jtl -e -o reports/stress_html
+- Spike: jmeter -n -t 23120226_Spike_20261130.jmx -l results/23120226_Spike_20261130.jtl -e -o reports/spike_html
+- Endurance (12 phút): jmeter -n -t 23120226_Endurance_20261130.jmx -l results/23120226_Endurance_20261130.jtl -e -o reports/endurance_html
+
+Đồng thời hướng dẫn quy trình & câu lệnh reset login lockout (FR-02) giữa các lần chạy Stress và Spike:
+- Kiểm tra trạng thái bảng users (login_attempts, locked_until) bằng Node + sqlite3 có sẵn trong eshop-sut/backend.
+- Cách 1 (reset trực tiếp không cần restart): UPDATE users SET login_attempts = 0, locked_until = NULL qua Node/sqlite3 (hoặc sqlite3 CLI).
+- Cách 2 (khuyến nghị giữa Stress và Spike): dừng và khởi động lại node server.js để database.js chạy lại initDatabase() reset sạch cả lockout lẫn dữ liệu tồn dư.
+
+Đã tự động ghi log lượt 10 vào prompt_log.md và chưa commit.
+```
+
+
+## Lượt 11
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 13:32:45 (UTC+07:00)
+
+### Prompt
+
+```text
+bạn chạy test và cho tôi kết quả
+```
+
+### Output
+
+```text
+Đã kiểm tra môi trường trước khi chạy test:
+- Java: đã cài (Java 24).
+- Node.js: đã cài (v24.11.0).
+- Backend SUT (port 3000): hiện chưa khởi động.
+- Apache JMeter: không tìm thấy jmeter / jmeter.bat trong PATH, JMETER_HOME hay các thư mục phổ biến (C:\, D:\, Downloads, Desktop, Program Files, scoop, choco).
+
+Đã thông báo và hỏi người dùng: (1) cung cấp đường dẫn jmeter.bat nếu đã cài ở thư mục khác, hoặc (2) xác nhận cho phép tải & giải nén Apache JMeter 5.6.3 và chọn chạy Smoke test trước hay chạy trọn bộ 4 kịch bản (Load 3p + Stress 4p + Spike 1.5p + Endurance 12p ≈ 20.5 phút). Chưa commit.
+```
+
+
+## Lượt 12
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 13:39:40 (UTC+07:00)
+
+### Prompt
+
+```text
+tải và cài vào D:\Program Files\apache-jmeter-5.6.3
+sau đó chạy test
+```
+
+### Output
+
+```text
+1. Đã tải và cài đặt thành công Apache JMeter 5.6.3 vào D:\Program Files\apache-jmeter-5.6.3 (xác nhận jmeter.bat --version hoạt động với Java 24).
+2. Đã cài đặt dependencies cho backend SUT (npm install trong eshop-sut/backend: 134 packages).
+3. Phát hiện sự cố môi trường Windows khi khởi động backend trên port 3000:
+   - Windows Hyper-V/WinNAT hiện đang giữ dải cổng TCP 2923–3022 (xác nhận qua netsh interface ipv4 show excludedportrange protocol=tcp), gây lỗi EACCES khi bind cổng 3000.
+   - Do Express 5.2.1 truyền lỗi vào callback của app.listen mà server.js không kiểm tra tham số err, tiến trình node server.js in "Server is running on http://localhost:3000" rồi tự thoát ngay, dẫn tới Smoke test nhận HttpHostConnectException.
+4. Đã tạm dừng và hướng dẫn người dùng 2 phương án mở khóa cổng:
+   - Cách 1 (khuyến nghị, không sửa SUT): chạy "net stop winnat" rồi "net start winnat" bằng PowerShell Administrator để giải phóng port 3000.
+   - Cách 2: cho phép chạy tạm trên port trống (như 4000) và tham số hóa ${__P(port,3000)} trong các file .jmx.
+
+Đã tự động ghi log lượt 12 vào prompt_log.md và chưa commit.
+```
+
+
+## Lượt 13
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 14:14:55 (UTC+07:00)
+
+### Prompt
+
+```text
+chạy lại
+```
+
+### Output
+
+```text
+Đã chạy thành công Smoke test và trọn bộ 4 kịch bản kiểm thử hiệu năng (Load, Stress, Spike, Endurance 12 phút) trên cổng localhost:3000 sau khi mở khóa WinNAT, xuất đầy đủ raw .jtl và thư mục báo cáo HTML:
+
+- Smoke test (2 VUs, 15s): 18/18 OK (0.00% lỗi) trên cả 5 bước E2E.
+- Load (20 VUs, ramp-up 40s, 180s): 2,113 samples | 0 lỗi (0.00%) | RPS 11.93 | Mean 7.89ms | Med 10.00ms | p90 13.00ms | p95 15.00ms | p99 19.00ms | Node CPU peak 0.71% | RAM peak 58.98 MB -> results/23120226_Load_20261130.jtl & reports/load_html/
+- Stress (150 VUs, ramp-up 150s, 240s): 34,585 samples | 0 lỗi (0.00%) | RPS 144.89 (đỉnh ~181 RPS) | Mean 206.60ms | Med 272.50ms | p90 485.00ms | p95 588.00ms | p99 982.00ms (Max 1,307ms) | Node CPU peak 3.30% | RAM peak 118.40 MB -> results/23120226_Stress_20261130.jtl & reports/stress_html/ (đã kiểm tra users & chạy reset lockout trước Spike).
+- Spike (120 VUs, ramp-up 5s, 90s): 15,988 samples | 0 lỗi (0.00%) | RPS 179.85 | Mean 299.96ms | Med 299.00ms | p90 433.00ms | p95 475.00ms | p99 590.11ms (Max 934ms) | Node CPU peak 3.23% | RAM peak 86.34 MB -> results/23120226_Spike_20261130.jtl & reports/spike_html/ (đã kiểm tra users & chạy reset lockout trước Endurance).
+- Endurance / Soak (30 VUs, ramp-up 60s, 720s / 12 phút): 13,739 samples | 0 lỗi (0.00%) | RPS 19.14 (ổn định ~20 RPS) | Mean 8.10ms | Med 9.00ms | p90 13.00ms | p95 16.00ms | p99 30.00ms | Node CPU avg 0.37% / peak 0.62% | RAM start 53.45 MB -> peak 62.74 MB -> end 49.52 MB (không memory leak, không trôi độ trễ) -> results/23120226_Endurance_20261130.jtl & reports/endurance_html/
+
+Đã tự động ghi log lượt 13 vào prompt_log.md và chưa commit.
+```
+
+
+## Lượt 14
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 15:09:50 (UTC+07:00)
+
+### Prompt
+
+```text
+hãy điền kết quả chạy vào report, commit các file cần để nộp, file nào ko cần đưa vào ignore, check kỹ yêu cầu
+```
+
+### Output
+
+```text
+1. Đã cập nhật .gitignore để bỏ qua tệp smoke test tạm (results/*smoke*.jtl) đồng thời giữ nguyên toàn bộ sản phẩm bắt buộc nộp theo Mục 14 đề HW05 (4 tệp raw .jtl chính thức và 4 thư mục báo cáo HTML).
+2. Đã điền đầy đủ kết quả thực thi vào Report.md (Mục 1.1, 3.3 Reset Lockout, 3.4 bảng tổng hợp Load/Stress/Spike + bảng chi tiết từng endpoint + đường dẫn .jtl/HTML, và Mục 3.5 ngưỡng chịu tải bền bỉ Endurance 12 phút) và đồng bộ tóm tắt + checklist vào README.md.
+3. Đã kiểm tra git status xác nhận results/smoke_raw.jtl đã bị ignore và commit toàn bộ các tệp cần nộp (.gitignore, README.md, Report.md, prompt_log.md, 4 tệp raw .jtl trong results/, 4 thư mục báo cáo HTML trong reports/).
+```
