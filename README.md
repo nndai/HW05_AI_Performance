@@ -18,7 +18,7 @@
 | **Các nhóm endpoint đã bao phủ** | **Auth-heavy** (`POST /api/login`, JWT `authenticateToken`), **Read-heavy** (`GET /api/categories`), **Transactional** (`POST` / `PUT` / `DELETE /api/categories`) |
 | **Ánh xạ FR (SRS/Đề bài)** | `FR-02` (Đăng nhập & khóa tài khoản), `FR-12` (Kiểm soát truy cập), `FR-14` (Quản lý danh mục CRUD) |
 | **Các kịch bản đã chạy** | `[x] Load (3p)` / `[x] Stress (4p)` / `[x] Spike (1.5p)` / `[x] Endurance (12p)` |
-| **Ngưỡng chịu tải bền bỉ (Endurance threshold)** | `19.14 RPS` toàn phiên (`~20.0 RPS` ổn định), `p95 = 16.00 ms`, `p99 = 30.00 ms`, `0.00%` lỗi (`13,739` samples), RAM ceiling `62.74 MB` (cuối phiên `49.52 MB`, không memory leak), CPU peak `0.62%` |
+| **Ngưỡng chịu tải bền bỉ (Endurance threshold)** | `19.12 RPS` toàn phiên (`~20.0 RPS` ổn định), `p95 = 16.00 ms`, `p99 = 21.00 ms`, `Max = 61 ms`, `0.00%` lỗi (`13,722` samples), RAM ceiling `~63 MB` (không memory leak), CPU peak `~0.6%` |
 | **Số lượng lỗi / vấn đề hiệu năng** | `[Cập nhật số lượng & link GitHub Issues]` |
 | **Video Demo** | `[Điền link YouTube Unlisted]` |
 

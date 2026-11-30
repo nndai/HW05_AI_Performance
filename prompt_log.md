@@ -404,3 +404,77 @@ hãy điền kết quả chạy vào report, commit các file cần để nộp,
 2. Đã điền đầy đủ kết quả thực thi vào Report.md (Mục 1.1, 3.3 Reset Lockout, 3.4 bảng tổng hợp Load/Stress/Spike + bảng chi tiết từng endpoint + đường dẫn .jtl/HTML, và Mục 3.5 ngưỡng chịu tải bền bỉ Endurance 12 phút) và đồng bộ tóm tắt + checklist vào README.md.
 3. Đã kiểm tra git status xác nhận results/smoke_raw.jtl đã bị ignore và commit toàn bộ các tệp cần nộp (.gitignore, README.md, Report.md, prompt_log.md, 4 tệp raw .jtl trong results/, 4 thư mục báo cáo HTML trong reports/).
 ```
+
+
+## Lượt 15
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 18:50:10 (UTC+07:00)
+
+### Prompt
+
+```text
+thêm duration assertion 200ms vào thread group chính của 23120226_Stress_20261130.jmx, thêm một tearDown Thread Group 1 thread 1 loop dùng tài khoản [test@eshop.com] gửi sai mật khẩu 2 lần rồi gửi đúng Test1234! để bắt lỗi 403 khóa tài khoản, chạy lại stress 240s xuất đè raw jtl và stress_html, cập nhật bảng kết quả vào Report.md vào
+```
+
+### Output
+
+```text
+1. Đã cập nhật 23120226_Stress_20261130.jmx:
+   - Thêm Duration Assertion (<= 200 ms) vào Thread Group chính.
+   - Thêm tearDown Thread Group (1 thread, 1 loop) dùng tài khoản test@eshop.com: gửi sai mật khẩu 2 lần (TD_01, TD_02 -> HTTP 401) rồi gửi mật khẩu đúng Test1234! (TD_03 -> bắt lỗi HTTP 403 khóa tài khoản FR-02).
+   - Chuyển listener Aggregate Report lên cấp TestPlan (vẫn chỉ duy nhất 1 listener).
+
+2. Đã chạy lại Stress 240s, xuất đè results/23120226_Stress_20261130.jtl và reports/stress_html/:
+   - Total: 35,838 samples | 11,227 lỗi (31.33%: 11,226 lỗi vi phạm SLA > 200ms + 1 lỗi HTTP 403 lockout ở TD_03) | Throughput 149.81 RPS | Mean 190.80ms | Med 153.00ms | p90 787.90ms | p95 910.00ms | p99 1,051.99ms | Max 1,356ms | Node CPU peak 7.59% | RAM peak 279.81 MB.
+   - Điểm gãy SLA 200ms bộc lộ rõ từ 85–115 VUs (0% lỗi dưới 85 VUs -> 12.67% ở 115 VUs -> 52.76–54.58% ở 150 VUs).
+   - Xác minh thực tế SQLite trước reset: test@eshop.com bị khóa (login_attempts=4, locked_until="2026-11-30T11:52:35.452Z"); sau khi chạy UPDATE reset: login_attempts=0, locked_until=null (2 rows).
+
+3. Đã cập nhật Mục 3.3 (bằng chứng lockout thật & reset) và Mục 3.4 (bảng tổng hợp & chi tiết từng endpoint Stress mới) trong Report.md, tự động ghi log lượt 15 vào prompt_log.md và chưa commit.
+```
+
+
+## Lượt 16
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 22:34:35 (UTC+07:00)
+
+### Prompt
+
+```text
+tôi đã chạy lại test với  duration assertion 500ms, check và cập nhật report
+```
+
+### Output
+
+```text
+Đã kiểm tra trực tiếp 4 tệp .jmx, 4 tệp raw .jtl mới nhất (22:02–22:20) và 4 tệp statistics.json tương ứng, đồng bộ lại toàn bộ số liệu vào Report.md (Mục 3.4 & 3.5) và README.md:
+- Xác nhận 23120226_Stress_20261130.jmx đã đặt DurationAssertion = 500 ms.
+- Load (22:02): 2,128 samples | 0.00% lỗi | RPS 11.95 | Mean 8.00ms | Med 10.00ms | p90 14.00ms | p95 16.00ms | p99 19.00ms | Max 51ms.
+- Stress (22:06, SLA <= 500ms + tearDown FR-02): 34,735 samples | 5,254 lỗi (15.13% = 5,253 lỗi SLA > 500ms + 1 lỗi HTTP 403 ở TD_03) | RPS 145.33 | Mean 209.47ms | Med 247.00ms | p90 776.00ms | p95 878.00ms | p99 1,014.99ms | Max 1,322ms. Điểm vi phạm SLA 500ms đầu tiên xuất hiện tại +135.8s (138 active VUs, 01_POST_Login = 514ms).
+- Spike (22:07): 16,192 samples | 0.00% lỗi | RPS 181.94 | Mean 292.73ms | Med 293.00ms | p90 402.00ms | p95 434.00ms | p99 487.00ms | Max 609ms.
+- Endurance (22:20, 12 phút): 13,722 samples | 0.00% lỗi | RPS 19.12 | Mean 8.02ms | Med 10.00ms | p90 14.00ms | p95 16.00ms | p99 21.00ms | Max 61ms.
+
+Đã tự động ghi log lượt 16 vào prompt_log.md và chưa commit.
+```
+
+
+## Lượt 17
+
+Tool: Antigravity
+
+Thời gian: 30/11/2026 22:37:35 (UTC+07:00)
+
+### Prompt
+
+```text
+commit
+```
+
+### Output
+
+```text
+Đã commit toàn bộ thay đổi mới nhất (23120226_Stress_20261130.jmx với Duration Assertion 500ms và tearDown FR-02, 4 bộ kết quả raw .jtl và HTML report mới, Report.md, README.md và prompt_log.md) theo chuẩn Conventional Commits.
+```

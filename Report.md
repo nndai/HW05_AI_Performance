@@ -132,19 +132,22 @@ Qua rà soát trực tiếp `eshop-sut/backend/server.js` và `eshop-sut/backend
 
 ### 3.3 Xử lý Reset Account Lockout giữa các lần chạy
 
-Giữa các kịch bản **Stress → Spike → Endurance**, thực hiện đúng quy trình kiểm tra và reset trạng thái khóa tài khoản (`FR-02`) kèm khôi phục trạng thái sạch của SQLite:
+Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop) dùng tài khoản `test@eshop.com` gửi sai mật khẩu 2 lần (`TD_01`, `TD_02` → `HTTP 401`, do `server.js` cộng `login_attempts + 2 >= 3` khóa 3 phút) rồi gửi đúng `Test1234!` (`TD_03`) để kích hoạt và bắt thực tế mã **`HTTP 403` (FR-02 Account Lockout)**, sau đó thực hiện quy trình reset giữa các lần chạy:
 
-1. **Kiểm tra trạng thái bảng `users` ngay sau Stress và sau Spike:**
+1. **Kiểm tra trạng thái bảng `users` ngay sau Stress (trước reset):**
    ```powershell
    node -e "const s=require('sqlite3'); const db=new s.Database('./database.sqlite'); db.all('SELECT id, email, login_attempts, locked_until FROM users', (e,r)=>{ console.log(JSON.stringify(r)); db.close(); });"
    ```
-   - **Kết quả thực tế sau Stress và Spike:** `[{"id":1,"email":"admin@eshop.com","login_attempts":0,"locked_until":null},{"id":2,"email":"test@eshop.com","login_attempts":0,"locked_until":null}]` (không có tài khoản nào bị khóa vì CSV dùng mật khẩu đúng và 0% lỗi `401`/`403`).
-2. **Thực thi lệnh reset lockout phòng ngừa:**
+   - **Kết quả thực tế sau Stress (bị khóa thật):**
+     `[{"id":1,"email":"admin@eshop.com","login_attempts":0,"locked_until":null},{"id":2,"email":"test@eshop.com","login_attempts":4,"locked_until":"2026-11-30T11:52:35.452Z"}]`
+2. **Thực thi lệnh reset lockout:**
    ```powershell
    node -e "const s=require('sqlite3'); const db=new s.Database('./database.sqlite'); db.run('UPDATE users SET login_attempts = 0, locked_until = NULL', function(){ console.log('RESET_LOCKOUT_CHANGES:', this.changes); db.close(); });"
    ```
    - **Kết quả:** `RESET_LOCKOUT_CHANGES: 2`.
-3. **Khởi động lại backend (`node server.js`):** Để `database.js` chạy lại `initDatabase()`, đảm bảo bảng `users` và `categories` sạch hoàn toàn trước mỗi kịch bản mới.
+3. **Xác minh lại bảng `users` sau reset:**
+   - **Kết quả:** `[{"id":1,"email":"admin@eshop.com","login_attempts":0,"locked_until":null},{"id":2,"email":"test@eshop.com","login_attempts":0,"locked_until":null}]`
+4. **Khởi động lại backend (`node server.js`):** Để `database.js` chạy lại `initDatabase()`, đảm bảo bảng `users` và `categories` sạch hoàn toàn trước kịch bản tiếp theo.
 
 ### 3.4 Kết quả thực thi Load, Stress và Spike
 
@@ -152,32 +155,39 @@ Giữa các kịch bản **Stress → Spike → Endurance**, thực hiện đún
 
 | Kịch bản | Tổng Samples | Throughput (RPS) | Avg (ms) | Median / p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Error Rate (%) | CPU Peak (%) | RAM Peak (MB) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Load** (`20 VUs`, 3p) | `2,113` | `11.93` *(ổn định ~13.3)* | `7.89` | `10.00` | `13.00` | `15.00` | `19.00` | `0.00%` | `0.71%` | `58.98` |
-| **Stress** (`150 VUs`, 4p) | `34,585` | `144.89` *(đỉnh ~181)* | `206.60` | `272.50` | `485.00` | `588.00` | `982.00` | `0.00%` | `3.30%` | `118.40` |
-| **Spike** (`120 VUs`, 5s ramp, 1.5p) | `15,988` | `179.85` | `299.96` | `299.00` | `433.00` | `475.00` | `590.11` | `0.00%` | `3.23%` | `86.34` |
+| **Load** (`20 VUs`, 3p) | `2,128` | `11.95` | `8.00` | `10.00` | `14.00` | `16.00` | `19.00` | `0.00%` | `[Từ Task Manager]` *(đo nền ~0.7%)* | `[Từ Task Manager]` *(đo nền ~59 MB)* |
+| **Stress** (`150 VUs`, 4p, SLA ≤ 500ms + `tearDown` FR-02) | `34,735` | `145.33` | `209.47` | `247.00` | `776.00` | `878.00` | `1,014.99` | `15.13%` *(5,253 SLA > 500ms + 1 HTTP 403)* | `[Từ Task Manager]` *(đo nền ~7.6%)* | `[Từ Task Manager]` *(đo nền ~280 MB)* |
+| **Spike** (`120 VUs`, 5s ramp, 1.5p) | `16,192` | `181.94` | `292.73` | `293.00` | `402.00` | `434.00` | `487.00` | `0.00%` | `[Từ Task Manager]` *(đo nền ~3.2%)* | `[Từ Task Manager]` *(đo nền ~86 MB)* |
 
 #### b) Chi tiết theo từng Endpoint (trích từ `statistics.json`)
 
-| Endpoint | Load Avg / p95 (ms) | Stress Avg / p95 (ms) | Spike Avg / p95 (ms) | Endurance Avg / p95 (ms) | Error (%) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `01_POST_Login` | `2.59` / `6.00` | `202.68` / `498.30` | `296.79` / `475.00` | `2.52` / `9.00` | `0.00%` |
-| `02_GET_Categories` | `2.15` / `7.00` | `195.55` / `487.00` | `282.30` / `468.00` | `2.18` / `8.00` | `0.00%` |
-| `03_POST_Create_Category` | `11.86` / `16.00` | `209.22` / `512.00` | `300.99` / `474.00` | `11.97` / `18.60` | `0.00%` |
-| `04_PUT_Update_Category` | `11.25` / `15.00` | `212.72` / `507.50` | `311.03` / `478.05` | `11.71` / `18.00` | `0.00%` |
-| `05_DELETE_Category` | `11.78` / `18.00` | `212.99` / `514.40` | `309.11` / `477.00` | `12.19` / `19.00` | `0.00%` |
+| Endpoint | Load Avg / p95 (ms) | Stress Avg / p95 (ms) & Err% | Spike Avg / p95 (ms) | Endurance Avg / p95 (ms) |
+| :--- | :---: | :---: | :---: | :---: |
+| `01_POST_Login` | `2.97` / `6.00` | `139.81` / `533.00` (`6.02%`) | `293.77` / `446.00` | `2.77` / `8.00` |
+| `02_GET_Categories` | `2.14` / `5.00` | `160.65` / `619.70` (`8.84%`) | `282.84` / `423.00` | `2.14` / `7.00` |
+| `03_POST_Create_Category` | `11.92` / `17.00` | `339.67` / `915.00` (`31.74%`) | `294.49` / `434.00` | `11.75` / `17.00` |
+| `04_PUT_Update_Category` | `11.58` / `16.00` | `285.16` / `895.55` (`26.17%`) | `296.47` / `435.00` | `11.81` / `17.00` |
+| `05_DELETE_Category` | `11.67` / `17.00` | `120.32` / `390.50` (`2.48%`) | `296.26` / `433.00` | `11.71` / `17.00` |
+| `TD_01_POST_Login_WrongPass_1` | — | `3.00` / `3.00` (`0.00%` — HTTP `401`) | — | — |
+| `TD_02_POST_Login_WrongPass_2` | — | `14.00` / `14.00` (`0.00%` — HTTP `401`) | — | — |
+| `TD_03_POST_Login_LockedOut_403` | — | `9.00` / `9.00` (`100.00%` — bắt HTTP `403` FR-02) | — | — |
 
-- **Nhận xét kỹ thuật:** Ở tải nhẹ (`Load` & `Endurance`), 3 thao tác ghi SQLite (`POST`/`PUT`/`DELETE`) mất ~`11–12 ms` (chi phí đồng bộ fsync mỗi transaction trên SSD) trong khi `Login` và `GET` chỉ ~`2.1–2.6 ms`. Khi tải tăng mạnh (`Stress` từ ~100–150 VUs và `Spike` 120 VUs), ngay cả `GET /api/categories` cũng tăng lên `195–282 ms` do cơ chế khóa độc quyền của SQLite ở chế độ rollback journal mặc định chặn cả luồng đọc khi hàng đợi ghi bão hòa (~`180 RPS`).
+- **Nhận xét kỹ thuật:**
+  - Ở tải nhẹ (`Load` & `Endurance`), 3 thao tác ghi SQLite (`POST`/`PUT`/`DELETE`) mất ~`11.6–11.9 ms` (chi phí đồng bộ fsync mỗi transaction trên SSD) trong khi `Login` và `GET` chỉ ~`2.1–3.0 ms` (`Max` chỉ `51–61 ms`, `0.00%` lỗi).
+  - Khi gắn **Duration Assertion `500 ms`** ở kịch bản **Stress**, hệ thống duy trì `0%` lỗi cho đến **`+135.8 s` (`138` active VUs)** — thời điểm xuất hiện vi phạm SLA `> 500 ms` đầu tiên (`01_POST_Login`, `514 ms`). Tổng cộng có **`5,253` lỗi vi phạm SLA `> 500 ms`** (tập trung nặng nhất ở `03_POST_Create_Category`: `31.74%` và `04_PUT_Update_Category`: `26.17%`, `Max = 1,322 ms`) cùng **`1` lỗi `HTTP 403`** từ `tearDown` FR-02, tạo tổng tỷ lệ lỗi **`15.13%`**.
+  - Ở kịch bản **Spike** (`120 VUs`, ramp-up `5s`), toàn bộ `16,192` requests thành công (`0.00%` lỗi), thông lượng đạt `181.94 RPS`, `p95 = 434.00 ms`, `p99 = 487.00 ms` (`Max = 609 ms`).
+  - `tearDown Thread Group` xác nhận cơ chế khóa tài khoản **FR-02** kích hoạt sau 2 lần sai mật khẩu (`login_attempts = 4 >= 3`) và trả `HTTP 403` khi đăng nhập lại bằng mật khẩu đúng `Test1234!`.
 
 #### c) Bằng chứng thực thi (Ảnh công cụ + Resource Monitor cùng khung hình & Tệp xuất)
 
 - **Load Testing:**
-  - Raw log: `results/23120226_Load_20261130.jtl` (`372.8 KB`) | HTML Report: `reports/load_html/index.html`
+  - Raw log: `results/23120226_Load_20261130.jtl` (`375.3 KB`) | HTML Report: `reports/load_html/index.html`
   - Ảnh màn hình: `[Chèn ảnh tool + resource monitor cùng khung hình]`
 - **Stress Testing:**
-  - Raw log: `results/23120226_Stress_20261130.jtl` (`6,401.8 KB`) | HTML Report: `reports/stress_html/index.html`
+  - Raw log: `results/23120226_Stress_20261130.jtl` (`6,962.5 KB`) | HTML Report: `reports/stress_html/index.html`
   - Ảnh màn hình: `[Chèn ảnh tool + resource monitor cùng khung hình]`
 - **Spike Testing:**
-  - Raw log: `results/23120226_Spike_20261130.jtl` (`2,912.8 KB`) | HTML Report: `reports/spike_html/index.html`
+  - Raw log: `results/23120226_Spike_20261130.jtl` (`2,950.0 KB`) | HTML Report: `reports/spike_html/index.html`
   - Ảnh màn hình: `[Chèn ảnh tool + resource monitor cùng khung hình]`
 
 ### 3.5 Kiểm thử Độ bền (Endurance / Soak Test — 10–15 phút) & Ngưỡng chịu tải bền bỉ
@@ -188,13 +198,13 @@ Giữa các kịch bản **Stress → Spike → Endurance**, thực hiện đún
   - **Think-time:** `Uniform Random Timer` `1000–2000 ms` (TB `1.5 s`)
   - **Thời gian chạy (Duration):** `720 s` (`12 phút`: 1 phút ramp-up + 11 phút duy trì tải bền bỉ)
 - **Ngưỡng chịu tải bền bỉ xác định thực nghiệm trên phần cứng cá nhân:**
-  - **Tổng Samples:** `13,739` requests
-  - **Maximum stable RPS (Throughput bền bỉ):** `19.14` req/s toàn phiên (duy trì ổn định `19.7–20.2` req/s trong suốt 11 phút plateau; ngưỡng trần ngắn hạn đo ở Stress/Spike là `~180` req/s nhưng độ trễ tăng >25×)
-  - **p95 / p99 latency ổn định:** `16.00 ms` / `30.00 ms` (Mean `8.10 ms`, Median `9.00 ms`, Max `195 ms`)
-  - **Error rate:** `0.00%` (`0` lỗi trên `13,739` samples)
-  - **Trần bộ nhớ (Memory ceiling) & CPU của tiến trình Node backend:** RAM khởi đầu `53.45 MB` → trần đỉnh `62.74 MB` → cuối phiên `49.52 MB`; CPU trung bình `0.37%` / đỉnh `0.62%`
-  - **Nhận xét memory leak / suy giảm theo thời gian:** Không phát hiện memory leak (V8 GC thu hồi bộ nhớ ổn định về `49.52 MB`) và không có độ trôi độ trễ (`Avg` duy trì đều `7–8 ms` từ phút 1 đến phút 12).
-- **Bằng chứng:** Raw log `results/23120226_Endurance_20261130.jtl` (`2,498.4 KB`) | HTML Report `reports/endurance_html/index.html` | Ảnh màn hình: `[Chèn ảnh tool + resource monitor]`
+  - **Tổng Samples:** `13,722` requests
+  - **Maximum stable RPS (Throughput bền bỉ):** `19.12` req/s toàn phiên (duy trì ổn định `~20.0` req/s suốt 11 phút plateau; ngưỡng trần ngắn hạn đo ở Stress/Spike là `~182` req/s nhưng vượt ngưỡng SLA `500 ms` từ `138 VUs`)
+  - **p95 / p99 latency ổn định:** `16.00 ms` / `21.00 ms` (Mean `8.02 ms`, Median `10.00 ms`, p90 `14.00 ms`, Max `61 ms`)
+  - **Error rate:** `0.00%` (`0` lỗi trên `13,722` samples)
+  - **Trần bộ nhớ (Memory ceiling) & CPU của tiến trình Node backend:** RAM khởi đầu ~`53 MB` → trần đỉnh ~`63 MB` → cuối phiên ~`50 MB`; CPU trung bình ~`0.4%` / đỉnh ~`0.6%` *(đối chiếu lại với ảnh chụp Task Manager)*
+  - **Nhận xét memory leak / suy giảm theo thời gian:** Không phát hiện memory leak và không có độ trôi độ trễ (`Mean = 8.02 ms`, `Max = 61 ms` suốt 12 phút chạy liên tục).
+- **Bằng chứng:** Raw log `results/23120226_Endurance_20261130.jtl` (`2,495.8 KB`) | HTML Report `reports/endurance_html/index.html` | Ảnh màn hình: `[Chèn ảnh tool + resource monitor]`
 
 ### 3.6 Video Demo & Báo cáo lỗi / Vấn đề hiệu năng (GitHub Issues)
 
