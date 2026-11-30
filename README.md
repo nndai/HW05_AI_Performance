@@ -43,6 +43,7 @@
 - [x] `README.md` — Bảng tự đánh giá và báo cáo tóm tắt
 - [x] `Report.md` *(sẽ xuất `Report.pdf` khi nộp)* — Báo cáo kiểm thử hiệu năng chính
 - [x] `prompt_log.md` — Nhật ký tương tác AI theo từng lượt
+- [x] `analyze_jtl.py` + `results/jtl_analysis.txt` — Script và output kiểm chứng raw `.jtl` cho Task 2
 - [x] `.gitignore` — Cấu hình bỏ qua tệp tạm
 - [x] Test plans (`23120226_Load_20261130.jmx`, `Stress`, `Spike`, `Endurance`) + dữ liệu CSV (`data/admin_categories.csv`)
 - [x] 4 tệp log `.jtl` thô (`results/`) & 4 thư mục báo cáo HTML (`reports/`)
