@@ -292,15 +292,312 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 
 ### 5.1 Mô hình & Quy tắc kích hoạt theo Commit của SUT
 
-> `[Trình bày cơ chế theo dõi commit, bộ lọc quyết định khi nào chạy Smoke/Load perf test, và quy tắc phát hiện suy giảm p95 (p95 regression detection) so với baseline.]`
+> Mô hình đề xuất gồm bốn tầng: **Observe** (theo dõi commit) → **Classify** (đọc `git diff`) → **Execute** (chọn Load / Stress / Spike / Endurance) → **Judge** (so p95 với baseline). Mục tiêu là chỉ dùng thời gian CI cho những thay đổi thực sự có khả năng ảnh hưởng đến API backend, đồng thời không bỏ sót suy giảm hiệu năng do thay đổi dây chuyền (dependency, schema, middleware).
+
+#### 5.1.1 Nguồn sự kiện & cách theo dõi commit
+
+SUT là repo upstream `https://github.com/ttbhanh/eshop-sut` (nhánh `main`), hiện **không có `.github/workflows`**, `backend/package.json` không có script `test`/`start`, và `run_servers.sh` chứa đường dẫn tuyệt đối của tác giả (`/Users/hanhtran/...`) cùng lệnh `killall node`. Vì vậy không thể giả định webhook/CI đã tồn tại; mô hình phải chỉ rõ cách dựng nguồn sự kiện:
+
+- **Phương án chính — fork + GitHub Actions:** fork SUT về tài khoản sinh viên, bật Actions trên fork; một workflow `sync-upstream` chạy theo lịch để `git fetch upstream main` và fast-forward nhánh theo dõi. Mọi commit mới của upstream sẽ xuất hiện như một push trên fork và kích hoạt pipeline. Cách này có native `pull_request`/`push` event và cho phép comment kết quả vào PR.
+- **Phương án dự phòng — pinned SHA + poller:** nếu không muốn/không thể fork, đưa SUT vào repo HW dưới dạng submodule hoặc ghi SHA vào `sut.lock`; một job `schedule` (15 phút/lần) so `git ls-remote https://github.com/ttbhanh/eshop-sut main` với SHA đã lưu, nếu khác thì gọi `repository_dispatch` để chạy pipeline với `base_sha`/`head_sha`. Cách này không cần quyền trên upstream nhưng trễ tối đa 15 phút và không có sự kiện PR của SUT.
+
+| Sự kiện | Kích hoạt khi | Vai trò |
+| :--- | :--- | :--- |
+| `pull_request` (opened / synchronize / reopened) | Có PR trên fork hoặc repo theo dõi | Gate nhanh trước khi merge |
+| `push` lên `main` | Commit đã merge | So baseline chính thức, cập nhật lịch sử |
+| `schedule` 02:00 hằng ngày | Không phụ thuộc commit | Chạy đủ bộ, làm mới baseline, phát hiện trôi theo thời gian |
+| `workflow_dispatch` | Chạy tay | Tái hiện lỗi, kiểm tra sau khi đổi runner/hạ tầng |
+| `release` / tag | Chuẩn bị phát hành | Chạy đủ bộ + lặp 3 lần để chốt baseline |
+
+Workflow dùng `fetch-depth: 0` để có `base.sha` và `head.sha`; với push, dùng `github.event.before...github.event.after`. Với poller, lưu `last_seen_sha` trong cache/artifact và chỉ dispatch khi SHA thay đổi.
+
+#### 5.1.2 Bộ lọc quyết định theo `git diff`
+
+Vì backend của SUT là **monolith** (`backend/server.js` chứa toàn bộ route), lọc theo tên file là chưa đủ: một thay đổi nhỏ trong `server.js` có thể chạm đúng route `GET /api/categories`, trong khi thay đổi ở route `coupons` lại không nằm trong luồng test. Đề xuất lọc **hai tầng**:
+
+1. **Tầng path** — phân loại file/hunk bằng `git diff --name-only` và `dorny/paths-filter`.
+2. **Tầng hunk/symbol** — với `backend/server.js` và `backend/database.js`, đọc `git diff -U0` và tìm các mẫu: `authenticateToken`, `app.post("/api/login"`, `app.(post|put|delete)("/api/categories`, `db.run`, `db.all`, `db.prepare`, `PRAGMA`, `CREATE TABLE`, `ALTER TABLE`, `DROP TABLE`, `JSON.parse`, vòng lặp trên `rows`, `fs.` trong request path, `jwt.`. Nếu không phân loại được (binary, diff quá lớn, file lạ) thì **mặc định chạy full** — fail-safe.
+
+| Lớp thay đổi | Ví dụ trong SUT | Xử lý mặc định |
+| :--- | :--- | :--- |
+| **DOC / UI** | `*.md`, `setup_guide.md`, `frontend-web/**`, `frontend-admin/**`, ảnh | Bỏ qua perf; chỉ build/lint |
+| **COLD** | Comment, format, route tĩnh trong `server.js`; `run_servers.sh`, `.gitignore` | Smoke 1 VU để chắc server còn khởi động |
+| **WARM** | Route ngoài luồng categories (`products`, `orders`, `cart`, `coupons`) nhưng không đổi DB/middleware | Load ngắn |
+| **HOT** | `authenticateToken`, `/api/login`, CRUD `/api/categories`, middleware dùng chung | Load + Stress + Spike |
+| **DB / DEP** | `backend/database.js` (schema, seed, query, `PRAGMA`), `backend/package*.json`, đổi Node/Express/sqlite3 | Full, gồm Endurance ở nightly |
+| **UNKNOWN** | Diff lớn, file nhị phân, không khớp bảng trên | T2 + duyệt tay trên PR; T3 trên main; T4 nightly |
+
+Bảng quyết định theo sự kiện (ô `✓` là chạy, `—` là bỏ qua):
+
+| Lớp thay đổi | PR: Load | PR: Stress | PR: Spike | PR: Endurance | Merge `main`: Load | Merge `main`: Stress | Merge `main`: Spike |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| DOC / UI | — | — | — | — | — | — | — |
+| COLD | ✓ 60 s | — | — | — | — | — | — |
+| WARM | ✓ 60 s | — | — | — | ✓ 3 phút | — | — |
+| HOT | ✓ 60 s | — | — | — | ✓ 3 phút | ✓ 4 phút | ✓ 90 s |
+| DB / DEP | ✓ 60 s | — | — | — | ✓ 3 phút | ✓ 4 phút | ✓ 90 s |
+| UNKNOWN | ✓ 60 s + duyệt tay | — | — | — | ✓ + duyệt tay | ✓ + duyệt tay | ✓ + duyệt tay |
+
+**Nightly / release:** không phụ thuộc bảng trên — luôn chạy **T4** gồm Load + Stress + Spike + **Endurance**, vì mục tiêu là phát hiện trôi hiệu năng và memory leak theo thời gian, không phải gate theo diff.
+
+Quy tắc bổ sung:
+
+- **Endurance không chạy trên PR** vì 12 phút + theo dõi RAM/CPU làm chậm vòng phản hồi; chỉ chạy nightly hoặc trước release.
+- Thay đổi **chỉ ở frontend** không làm thay đổi API backend, nhưng nếu frontend đổi cách gọi API (query string, payload) thì phải chạy thêm contract test; không tính là perf test.
+- Thay đổi **`backend/database.sqlite`** (file DB nhị phân) không tự kích hoạt full nếu `database.js` không đổi, vì `database.js` drop và seed lại toàn bộ bảng mỗi lần khởi động (`database.js:15–20`, `83–111`).
+- Nếu diff chạm cả `authenticateToken` và `database.js`, nâng thẳng lên **DB / DEP** thay vì chỉ HOT.
+- `UNKNOWN` không được bỏ qua: PR chạy T2 kèm duyệt tay, `main` chạy T3 kèm duyệt tay; nightly vẫn tự động chạy T4 vì đã có lịch cố định.
+
+#### 5.1.3 Phân tầng kịch bản & ngân sách thời gian
+
+Cả bốn JMX đã được tham số hóa bằng `${__P(threads,...)}`, `${__P(rampup,...)}`, `${__P(duration,...)}`, nên cùng một file vừa chạy smoke vừa chạy full mà không cần tạo plan mới:
+
+| Tier | Kịch bản & tham số | Thời gian | Dùng khi |
+| :--- | :--- | :---: | :--- |
+| **T0 — Skip** | Không chạy JMeter | 0 | DOC / UI |
+| **T1 — Smoke** | `Load` với `-Jthreads=1 -Jrampup=1 -Jduration=60` | ~1 phút | COLD; kiểm tra server sống, không 5xx |
+| **T2 — PR Load** | `Load` với `-Jthreads=10 -Jrampup=10 -Jduration=60` | ~1,5 phút | WARM/HOT/DB trên PR |
+| **T3 — Main regression** | `Load` `20/40/180` + `Stress` `150/150/240` + `Spike` `120/5/90` | ~10 phút | HOT/DB sau merge |
+| **T4 — Nightly full** | T3 + `Endurance` `30/60/720` | ~22 phút | Nightly, release |
+
+- Tất cả chạy headless: `jmeter -n -t <plan>.jmx -l <run>.jtl -e -o <report_dir> -J...`; dùng đúng `data/admin_categories.csv`.
+- **Không đổi định nghĩa p95 giữa các lần**: baseline Task 2 tính trên toàn bộ mẫu bằng nearest-rank, nên pipeline giữ nguyên định nghĩa. Nếu muốn loại warm-up, phải tái lập baseline và ghi rõ phiên bản.
+- **Lặp để giảm nhiễu:** PR chạy 1 lần; main chạy 1 lần và tự động chạy lại 1 lần nếu kết quả rơi vào ngưỡng WARN; nightly chạy 1 lần đủ bộ để theo dõi xu hướng và memory leak. Chỉ lặp **3 lần lấy trung vị** khi release hoặc khi cần tái lập baseline; không lặp 3 lần ở mọi PR vì chi phí tăng gấp ba mà giá trị phát hiện sớm không tương xứng.
+
+#### 5.1.4 Chuẩn hóa môi trường & dữ liệu trước mỗi lần đo
+
+- **Runner cố định:** self-hosted runner (hoặc máy lab) với cùng cấu hình CPU/RAM/SSD; ghim JMeter `5.6.3` (đã khai báo trong JMX), JDK, Node.js và phiên bản `sqlite3`. Không chạy song song job khác trên cùng runner.
+- **Khởi động SUT đúng cách:** `node backend/server.js` (không dùng `npm start` vì `package.json` trỏ tới `index.js` không tồn tại); chờ health check `GET /api/categories` trả `200` trước khi bắt đầu JMeter.
+- **Reset dữ liệu:** `database.js` drop và seed lại toàn bộ bảng ngay khi server khởi động (`database.js:15–20`, `83–111`) → restart server giữa các kịch bản là đủ để có cùng seed (3 categories, 2 users, 5 products, 4 coupons). Không dùng lại file DB sau một lần Stress.
+- **Reset FR-02:** `tearDown` của Stress đăng nhập sai để khóa `test@eshop.com`; restart server (hoặc chạy `UPDATE users SET login_attempts = 0, locked_until = NULL`) trước kịch bản kế tiếp.
+- **Chống phình dữ liệu:** Stress dùng `startnextloop` nên để lại ~`3.844` category dư (Task 2); nếu không reset, `GET /api/categories` sẽ trả payload lớn dần và làm p95 trôi. Pipeline ghi thêm `GET bytes avg` như chỉ số phụ để phát hiện hiện tượng này.
+- **Không dùng `run_servers.sh`** vì script hardcode đường dẫn máy tác giả và `killall node` có thể giết process khác; thay bằng script có PID file, `trap` dọn process, và kiểm tra health.
+- **Cùng topology:** JMeter và SUT chạy trên cùng máy qua loopback giống baseline Task 2. Nếu đổi sang runner khác hoặc chạy phân tán, phải tạo **baseline mới** với fingerprint mới, không so trực tiếp với số cũ.
+
+#### 5.1.5 Baseline & quy tắc gắn cờ suy giảm p95
+
+**Nguồn số liệu:** tính trực tiếp từ raw `.jtl` bằng nearest-rank (mở rộng `analyze_jtl.py` thêm đầu ra `metrics.json`), **không dùng dòng `Total` của `statistics.json`** — bài học Task 2 cho thấy dòng này không phải phân vị gộp trên toàn bộ mẫu. Tập mẫu dùng cho p95 hiệu năng **loại `TD_01`–`TD_03`**; riêng `TD_03` (HTTP `403` cố ý) chỉ dùng để xác nhận FR-02, không gộp vào error rate — tránh lặp lại lỗi diễn giải `15,13%` ở Task 2.
+
+**Baseline lưu ở đâu:** `perf/baselines/<scenario>.json` trong repo HW (không ghi vào upstream SUT), gồm:
+
+```json
+{
+  "scenario": "stress",
+  "params": {"threads": 150, "rampup": 150, "duration": 240},
+  "commit": "<sha>",
+  "runner_fingerprint": "<cpu>-<ram>-<os>",
+  "versions": {"jmeter": "5.6.3", "node": "...", "sqlite3": "..."},
+  "seed_hash": "<hash của database.js>",
+  "n": 34735,
+  "p50": 101, "p90": 652, "p95": 802, "p99": 979,
+  "error_pct": 15.12,
+  "throughput": 145.33,
+  "per_endpoint": {"01_POST_Login": {"p95": 533}, "...": {}},
+  "baseline_version": 1
+}
+```
+
+**Cách chọn baseline:** trung vị p95 của **5 lần PASS gần nhất trên `main`** có cùng `runner_fingerprint`, cùng tham số và cùng `seed_hash`; tối thiểu 3 lần. Nếu chưa đủ (dưới 3 lần), các lần chạy đầu tiên chỉ ghi nhận (informational), chưa dùng để chặn merge.
+
+**Công thức gắn cờ:**
+
+```text
+Δ% = (p95_hien_tai - p95_baseline) / p95_baseline × 100
+WARN  nếu p95_hien_tai > max(p95_baseline × 1.10, p95_baseline + 3 ms)
+FAIL  nếu p95_hien_tai > max(p95_baseline × 1.15, p95_baseline + 5 ms)
+```
+
+Với Stress, nới ngưỡng tuyệt đối vì p95 ở vùng bão hòa dao động mạnh: WARN `max(base × 1.10, base + 15 ms)`, FAIL `max(base × 1.15, base + 20 ms)`. Với từng endpoint, dùng WARN `max(base × 1.15, base + 10 ms)` và FAIL `max(base × 1.20, base + 15 ms)` để tránh p95 tổng che lấp một endpoint xấu (ví dụ `03_POST_Create_Category` có p95 `915 ms` trong khi p95 tổng là `802 ms`).
+
+| Kịch bản | Baseline p95 hiện tại | Ngưỡng WARN | Ngưỡng FAIL | Trần tuyệt đối |
+| :--- | :---: | :---: | :---: | :---: |
+| Load | `16 ms` | `19 ms` | `21 ms` | `30 ms` |
+| Stress | `802 ms` | `882 ms` | `922 ms` | Error SLA `> 500 ms` ≤ `20%` |
+| Spike | `434 ms` | `477 ms` | `499 ms` | `600 ms` |
+| Endurance | `16 ms` | `19 ms` | `21 ms` | `30 ms`; RAM tăng ≤ `20%` |
+
+**Các cổng bổ sung (không chỉ p95):**
+
+- **Error rate:** với Load/Spike/Endurance, FAIL nếu tăng ≥ `0,5` điểm % hoặc vượt `1%`. Với Stress, FAIL nếu tỷ lệ vi phạm SLA `> 500 ms` tăng ≥ `2` điểm % so với baseline `15,12%`, hoặc vượt trần `20%`.
+- **Throughput:** WARN khi giảm `> 5%`, FAIL khi giảm `> 10%` so với baseline cùng tham số.
+- **Payload:** WARN khi `GET bytes avg` tăng `> 10%`, FAIL khi tăng `> 25%` — dấu hiệu test để lại dữ liệu hoặc query không phân trang.
+- **Endurance:** FAIL nếu RAM cuối kỳ tăng `> 20%` so với đầu kỳ, hoặc p95 quartile cuối `> 1,2×` quartile đầu (memory leak/trôi hiệu năng).
+- **Kết nối:** nếu `Connect p95` vượt `50 ms` trong khi baseline `27 ms` (max), gắn cờ riêng để loại trừ nghẽn TCP.
+
+**Vòng đời cờ:**
+
+1. `PASS` → không làm gì; nếu là `main`, ghi nhận vào lịch sử baseline.
+2. `WARN` → comment vào PR (không chặn merge), mở issue theo dõi nếu lặp lại.
+3. `FAIL` → chặn merge trên PR hoặc mở GitHub Issue + thông báo trên `main`; tự động chạy lại **một lần** để loại nhiễu, chỉ chốt FAIL nếu lần hai vẫn vượt ngưỡng.
+4. Hai lần `WARN` liên tiếp trên cùng commit/scenario → nâng thành `FAIL`.
+5. Baseline chỉ được **promote** sau 2 lần `PASS` liên tiếp trên `main` **và** khi cửa sổ baseline đã có tối thiểu 3 lần `PASS`; giai đoạn bootstrap (chưa đủ 3) chỉ ghi nhận, không chặn merge. Không cập nhật baseline từ lần FAIL. Rebaseline thủ công (đổi runner, nâng JMeter/Node, đổi seed) phải ghi lý do và tăng `baseline_version`.
+
+#### 5.1.6 Artifact & phản hồi
+
+Mỗi lần chạy lưu `*.jtl`, HTML report, `metrics.json`, `baseline_diff.json`, fingerprint môi trường và SHA commit; thời gian lưu tối thiểu 90 ngày. PR nhận bảng tóm tắt: scenario, p95 baseline, p95 hiện tại, Δ%, error rate, throughput, kết luận `PASS/WARN/FAIL`. Trên `main`, FAIL tự mở issue kèm link artifact và ba dòng log gần nhất; không gửi thông báo cho WARN trên PR để tránh nhiễu.
 
 ### 5.2 Lưu đồ (Flow Chart)
 
-> `[Bổ sung sơ đồ Mermaid flowchart cho pipeline kiểm thử hiệu năng liên tục.]`
+Sơ đồ dưới đây hiện thực hóa bốn tầng ở §5.1: **Observe** (nhận commit/PR/lịch), **Classify** (lọc `git diff`), **Execute** (reset môi trường và chạy đúng tier), **Judge** (so p95 với baseline và gắn cờ). Nhánh `Nightly / release` bỏ qua bộ lọc diff và chạy thẳng tier đầy đủ; nhánh `UNKNOWN` mặc định chạy full để không bỏ sót thay đổi khó phân loại.
+
+```mermaid
+flowchart TD
+    subgraph OBS["1. Observe"]
+        S([SUT commit / PR / schedule]) --> E{Loại sự kiện}
+        E -->|PR hoặc push main| D[Fetch base...head + git diff]
+        E -->|Nightly / release / dispatch| FULL[T4: Load + Stress + Spike + Endurance]
+    end
+
+    subgraph CLS["2. Classify"]
+        D --> P[Lọc path: backend / frontend / docs]
+        P --> H[Lọc hunk / symbol trong server.js và database.js]
+        H --> C{Lớp thay đổi}
+        C -->|DOC / UI| SKIP[Skip perf: build + lint]
+        C -->|COLD| T1[T1 Smoke 1 VU / 60 s]
+        C -->|WARM| W1{PR hay main?}
+        C -->|HOT| H1{PR hay main?}
+        C -->|DB / DEP| D1{PR hay main?}
+        C -->|UNKNOWN| U1{PR hay main?}
+        W1 -->|PR| T2A[T2 Load 60 s]
+        W1 -->|main| T2B[T2 Load 3 phút]
+        H1 -->|PR| T2A
+        H1 -->|main| T3[T3 Load + Stress + Spike]
+        D1 -->|PR| T2A
+        D1 -->|main| T3
+        U1 -->|PR| T2U[T2 Load 60 s + duyệt tay]
+        U1 -->|main| T3U[T3 + duyệt tay]
+    end
+
+    subgraph EXE["3. Execute"]
+        FULL --> R
+        T1 --> R
+        T2A --> R
+        T2B --> R
+        T3 --> R
+        T2U --> R
+        T3U --> R
+        R[Reset DB + restart SUT + health check] --> RUN[Chạy JMeter headless, raw .jtl]
+        RUN --> MET[analyze_jtl.py xuất metrics.json]
+    end
+
+    subgraph JUD["4. Judge"]
+        MET --> FP{Cùng runner fingerprint và tham số?}
+        FP -->|Không| NEW[Ghi baseline mới - chỉ informational]
+        FP -->|Có| G{So p95, error rate, throughput}
+        G -->|PASS| OK[PASS]
+        G -->|WARN| WARN[WARN: comment PR, không chặn]
+        G -->|FAIL hoặc vượt trần tuyệt đối| FAIL[FAIL: chặn merge]
+        WARN --> W2{2 lần WARN liên tiếp?}
+        W2 -->|Có| FAIL
+        W2 -->|Không| OK
+        FAIL --> RETRY[Chạy lại 1 lần]
+        RETRY --> R2{Vẫn FAIL?}
+        R2 -->|Có| ISSUE[Mở issue / thông báo, giữ baseline]
+        R2 -->|Không| OK
+        OK --> UP{main + 2 PASS và đủ 3 mẫu?}
+        UP -->|Có| PROMOTE[Promote baseline]
+        UP -->|Không| KEEP[Giữ baseline]
+    end
+
+    SKIP --> DONE([Kết thúc])
+    NEW --> DONE
+    ISSUE --> DONE
+    PROMOTE --> DONE
+    KEEP --> DONE
+
+    classDef pass fill:#d4edda,stroke:#28a745,color:#155724;
+    classDef warn fill:#fff3cd,stroke:#ffc107,color:#856404;
+    classDef fail fill:#f8d7da,stroke:#dc3545,color:#721c24;
+    class OK,PROMOTE pass;
+    class WARN,RETRY warn;
+    class FAIL,ISSUE fail;
+```
+
+**Chú thích các điểm quyết định:**
+
+1. **Nhánh bỏ qua:** chỉ `DOC / UI` đi thẳng tới `Skip perf`; mọi lớp còn lại đều chạy ít nhất T1/T2. `UNKNOWN` không được phép bỏ qua.
+2. **Phân tầng theo sự kiện:** PR chỉ chạy tối đa T2 (60 s); merge `main` chạy tới T3; nightly/release chạy T4 có Endurance. Đây là điểm kiểm soát chi phí chính của mô hình.
+3. **Reset trước khi đo:** mọi nhánh đều đi qua `Reset DB + restart SUT`, vì `database.js` drop/seed lại bảng và Stress để lại dữ liệu dư; không reset thì p95 của lần sau không so được với baseline.
+4. **Judge theo fingerprint:** nếu runner/tham số khác baseline, kết quả chỉ mang tính thông tin, không dùng để chặn merge; tránh so sánh khập khiễng khi đổi máy hoặc đổi cấu hình JMeter.
+5. **Chống nhiễu:** FAIL được chạy lại một lần; chỉ chốt FAIL nếu lần hai vẫn vượt ngưỡng. Hai WARN liên tiếp cũng nâng thành FAIL để không bỏ qua suy giảm từ từ.
+6. **Baseline chỉ tiến, không lùi:** chỉ promote sau hai PASS liên tiếp trên `main` và khi đã đủ tối thiểu 3 lần PASS trong cửa sổ baseline; nhánh FAIL/ISSUE giữ nguyên baseline cũ để lần sau vẫn phát hiện được hồi quy.
 
 ### 5.3 Phân tích sự đánh đổi (Trade-offs)
 
-> `[Phân tích trade-off giữa chi phí tài nguyên/thời gian CI, độ nhạy ngưỡng p95 và tỷ lệ cảnh báo giả (false alarms).]`
+Kiểm thử hiệu năng liên tục là bài toán phân bổ ngân sách CI và phát hiện tín hiệu trong nhiễu. Mô hình ở §5.1–5.2 cố tình không chạy đủ bốn kịch bản cho mọi commit: chi phí thời gian, độ nhạy của ngưỡng p95 và tỷ lệ cảnh báo giả là ba đại lượng đánh đổi trực tiếp. Mục này phân tích chi phí theo số liệu thời lượng thật của bốn JMX, các nguồn gây nhiễu đặc thù của EShop/SQLite, và cách giảm nhiễu mà không làm mất khả năng phát hiện hồi quy.
+
+#### 5.3.1 Chi phí thời gian CI và hạ tầng
+
+Giả định một tháng có **80 PR**, **20 lần merge `main`**, **30 đêm chạy nightly**; mỗi lần chạy cộng thêm khoảng **2–3 phút** setup (khởi động SUT, reset DB, health check, thu artifact). Thời lượng kịch bản lấy từ các JMX hiện có:
+
+| Hạng mục | Thời gian mỗi lần | Tần suất/tháng | Tổng/tháng |
+| :--- | :---: | :---: | :---: |
+| T1 Smoke (PR COLD) | ~1 phút + 2 phút setup | 20 | ~1,0 giờ |
+| T2 Load 60 s (PR) | ~1,5 phút + 2 phút setup | 80 | ~4,7 giờ |
+| T3 Load + Stress + Spike (`main`) | ~10 phút + 3 phút setup | 20 | ~4,3 giờ |
+| T4 đầy đủ + Endurance (nightly) | ~22 phút + 3 phút setup | 30 | ~12,5 giờ |
+| Chạy lại do WARN/FAIL | +1 lần | 10–20% số lần | ~2–4 giờ |
+| **Tổng** | | | **~24–27 giờ runner/tháng** |
+
+So sánh với hai cực đoan:
+
+- **Chạy full mọi PR:** `80 × 25 phút ≈ 33 giờ` chỉ cho PR, cộng main/nightly thành **~50 giờ/tháng**; thời gian phản hồi PR tăng từ **~3,5 phút** lên **~25 phút**, gấp khoảng 7 lần. Đây là mức không phù hợp với một nhóm nhỏ.
+- **Chỉ chạy nightly:** chỉ tốn ~13 giờ/tháng nhưng phản hồi hồi quy chậm tới 24 giờ; một commit xấu có thể đã merge và kéo theo nhiều commit khác trước khi bị phát hiện.
+
+Mô hình đề xuất nằm giữa hai cực đoan: **~25 giờ/tháng**, phản hồi PR dưới 5 phút, `main` dưới 15 phút, nightly đủ sâu để bắt leak. Chi phí ẩn cần tính thêm:
+
+- **Runner chuyên dụng:** nếu dùng shared runner, nhiễu CPU/RAM làm p95 dao động và sinh cảnh báo giả; runner self-hosted hoặc máy lab cố định là điều kiện gần như bắt buộc. Chi phí là một máy/VM duy trì 24/7 và công cập nhật JMeter/JDK/Node.
+- **Môi trường staging và seed DB:** SUT tự drop/seed khi khởi động nên không cần DB staging phức tạp, nhưng cần script khởi động/dọn process ổn định và dữ liệu CSV cố định.
+- **Lưu artifact:** mỗi lượt Stress sinh ~34.735 dòng `.jtl`; lưu 90 ngày cho mọi lượt sẽ tốn vài GB. Nên nén, chỉ giữ HTML + `metrics.json` cho lượt PASS, giữ full `.jtl` cho lượt WARN/FAIL và các lượt dùng để chốt baseline.
+- **Chi phí cơ hội:** mỗi phút CI là một phút developer chờ; vì vậy T4 chỉ chạy ban đêm, không chặn PR.
+
+#### 5.3.2 Nguồn cảnh báo giả (false alarms)
+
+Cảnh báo giả xảy ra khi pipeline báo WARN/FAIL nhưng code không hồi quy. Với EShop, các nguồn chính là:
+
+| Nguồn nhiễu | Biểu hiện | Cách giảm |
+| :--- | :--- | :--- |
+| **Shared runner / CPU steal** | p95 tăng 10–30% ngẫu nhiên, không lặp lại | Runner chuyên dụng, fingerprint, không chạy job song song |
+| **SQLite single-writer** | Stress p95 dao động mạnh (`802 ms`, max `1.322 ms`), một truy vấn chậm kéo lệch p95 | Gate Stress bằng error rate + sàn `base + 20 ms` (FAIL) thay vì chỉ `%`, lặp lấy trung vị |
+| **JIT / GC / cold cache** | Request đầu chậm hơn, p95 nhạy với thời điểm đo | Warm-up cố định; không đổi định nghĩa p95 giữa các lần |
+| **Dữ liệu trôi do `startnextloop`** | Stress để lại `3.844` category dư; `GET bytes` tăng `815 B → 203.523 B` | Restart SUT/reset DB trước mỗi kịch bản; thêm guard `GET bytes` |
+| **Trạng thái FR-02** | `test@eshop.com` bị khóa sau `tearDown`, login trả `403` ở lần sau | Reset `login_attempts/locked_until` hoặc restart server |
+| **Khác phiên bản** | JMeter/JDK/Node/sqlite3 đổi làm baseline lệch | Pin version, ghi fingerprint, tái lập baseline khi đổi |
+| **Đo tài nguyên thủ công** | Task Manager lấy mẫu thưa, RAM/CPU dao động | Chỉ dùng làm tín hiệu phụ; leak kết luận bằng xu hướng nhiều điểm |
+
+Độ nhạy ngưỡng là đánh đổi trực tiếp:
+
+- **Quá chặt (ví dụ 5%):** Load baseline `16 ms`, 5% chỉ là `0,8 ms` — thấp hơn jitter bình thường, gần như mọi lần chạy sẽ WARN.
+- **Quá lỏng (ví dụ 30%):** bỏ sót hồi quy `20%` — đúng loại hồi quy mà pipeline cần bắt.
+- **Đã chọn:** `15%` kèm **sàn tuyệt đối**. Với Load `16 ms`, ngưỡng hiệu dụng là `max(18,4; 21) = 21 ms` — sàn `+5 ms` chiếm ưu thế, tránh bắt nhiễu ở số nhỏ. Với Stress `802 ms`, `max(922; 822) = 922 ms` — tỷ lệ `15%` chiếm ưu thế, phù hợp với biến động lớn ở vùng bão hòa.
+
+Chi phí của cảnh báo giả không chỉ là thời gian chạy lại: mỗi FAIL giả tốn **30–60 phút** triage, làm chậm merge, và quan trọng hơn là tạo thói quen bỏ qua cảnh báo. Ngược lại, một FAIL bị bỏ sót có thể đưa hồi quy vào production. Vì vậy mô hình dùng **hai mức WARN/FAIL**, không dùng một ngưỡng duy nhất.
+
+#### 5.3.3 Cách giảm nhiễu mà không giảm độ nhạy
+
+1. **Cố định môi trường:** runner chuyên dụng, cùng CPU/RAM/OS, không chạy song song; ghi `runner_fingerprint` và từ chối so sánh nếu fingerprint khác.
+2. **Reset xác định:** restart SUT trước mỗi kịch bản để `database.js` drop/seed lại; xóa lockout FR-02; dùng đúng `data/admin_categories.csv`.
+3. **Cố định định nghĩa p95:** dùng raw `.jtl` + nearest-rank, loại `TD_*`; nếu đổi cách tính hoặc loại warm-up, phải tái lập baseline và tăng `baseline_version`.
+4. **Lặp và lấy trung vị:** PR 1 lần; `main` tự chạy lại 1 lần nếu WARN; nightly 1 lần; release hoặc tái lập baseline chạy 3 lần. FAIL chỉ chốt sau lần chạy lại.
+5. **Ngưỡng kép:** tỷ lệ `%` + sàn tuyệt đối + trần SLA; kiểm tra cả p95 tổng và p95 từng endpoint để một endpoint xấu không bị che lấp.
+6. **Baseline bền vững:** trung vị 5 lần PASS trên `main`, cùng fingerprint/tham số/seed; không promote baseline từ lần FAIL; rebaseline thủ công phải ghi lý do.
+7. **Tách tín hiệu chức năng khỏi hiệu năng:** `TD_03` HTTP `403` là kiểm tra FR-02, không tính vào error rate hiệu năng; lỗi setup (server không lên, health check fail) báo là **lỗi hạ tầng**, không phải hồi quy p95.
+8. **Hai lần WARN liên tiếp mới FAIL:** giảm cảnh báo nhất thời; nhưng vẫn bắt được suy giảm từ từ. WARN chỉ comment PR, không chặn merge; FAIL mới chặn.
+9. **Cô lập kịch bản flaky:** đánh dấu scenario biết là nhiễu, không tự động cập nhật baseline để "làm xanh"; nếu flaky kéo dài, tạm quarantine và mở issue điều tra.
+10. **Đo lường chất lượng cảnh báo:** theo dõi tỷ lệ FAIL sau triage là thật hay giả; mục tiêu dưới ~10–15%. Nếu vượt 20% trong hai tuần, nới ngưỡng hoặc tăng số lần lặp; nếu có hồi quy lọt, siết lại.
+
+#### 5.3.4 Chốt đánh đổi
+
+| Lựa chọn | Được | Mất | Quyết định |
+| :--- | :--- | :--- | :--- |
+| PR chỉ chạy Load 60 s | Phản hồi nhanh, chi phí thấp | Không bắt được hồi quy chỉ lộ dưới Stress/Spike | Chấp nhận; `main` và nightly bù |
+| `main` chạy T3 | Chặn hồi quy trước khi phát hành | ~13 phút/merge | Chấp nhận |
+| Nightly chạy Endurance | Bắt leak/trôi hiệu năng | ~25 phút/đêm | Chấp nhận |
+| Runner chuyên dụng | Giảm mạnh cảnh báo giả | Chi phí máy và bảo trì | Bắt buộc |
+| Ngưỡng `15%` + sàn tuyệt đối | Ít nhiễu ở số nhỏ, vẫn bắt hồi quy lớn | Bỏ sót hồi quy nhỏ | Chấp nhận; WARN theo dõi |
+| 2 WARN liên tiếp mới FAIL | Giảm false alarm | Chậm một vòng phản hồi | Chấp nhận |
+
+Không có cấu hình nào tối ưu cho mọi tháng. Mô hình chọn điểm cân bằng **chi phí thấp cho PR, độ phủ cao cho `main`/nightly, ngưỡng có sàn tuyệt đối và quy trình review định kỳ**; tỷ lệ cảnh báo giả và số hồi quy lọt là hai chỉ số cần theo dõi để chỉnh ngưỡng theo dữ liệu thực tế.
 
 ---
 
@@ -316,7 +613,13 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 
 ### 7.1 Kết luận chung
 
-> `[Tóm tắt kết quả đạt được, bài học rút ra về hiệu năng của EShop và vai trò giám sát của con người trong quy trình AI-First.]`
+Bài HW05 đã đi từ đo lường thực nghiệm đến một mô hình kiểm thử hiệu năng liên tục có thể vận hành. Ở Task 1, Load và Endurance cho thấy EShop ổn định ở tải nhẹ: Load đạt `11,95 RPS`, `p95 = 16 ms`, `0%` lỗi; Endurance giữ `19,12 RPS`, `p95 = 16 ms`, RAM quanh `63 MB` và không có dấu hiệu leak. Stress là điểm gãy rõ ràng: từ `+135,84 s` (khoảng `138` VUs) bắt đầu xuất hiện vi phạm SLA `500 ms`; tổng cộng `5.253` mẫu vượt ngưỡng trên luồng chính (`15,12%`), `Max = 1.322 ms`, tập trung ở `POST/PUT` category. Spike đạt `181,94 RPS`, `p95 = 434 ms`, `0%` lỗi nhưng toàn bộ endpoint đều chịu hàng đợi `~280 ms`. Nguyên nhân chính là SQLite chỉ cho một writer tại một thời điểm, cộng với hiện tượng phình dữ liệu do `startnextloop` để lại `3.844` bản ghi (`7.748 POST` so với `3.904 DELETE`), làm payload `GET /api/categories` tăng từ `815 B` lên `203.523 B`.
+
+Task 2 cho thấy AI phân tích raw `.jtl` nhanh và phần lớn đúng, nhưng vẫn mắc các lỗi con người dễ bỏ qua: lấy dòng `Total` của `statistics.json` cho p50/p90/p95/p99 (`247/776/878/1.014,99 ms`) thay vì phân vị gộp trên raw (`101/652/802/979 ms`), ước lượng `AvgConn` không kèm phép tính, trộn p95 theo cửa sổ thời gian với p95 theo số VU, và đặt ngưỡng Transactional `p95 ≤ 30 ms` lạc quan so với điểm gãy thực tế. Trong 7 đề xuất tối ưu, 4 đề xuất khả thi (#1–#4), 1 khả thi một phần (#6), 2 là ảo giác (#5 cache `jwt.verify`, #7 connection pool cho SQLite). Bài học là **raw `.jtl` phải là nguồn số liệu gốc**; mọi bảng tóm tắt, dashboard hay câu trả lời của AI đều phải được kiểm chứng lại bằng script độc lập.
+
+Task 3 chuyển các kết quả một lần đo thành cơ chế phòng ngừa (trình bày ở §5.1–5.3): theo dõi commit của SUT, phân loại `git diff` theo path và hunk, chỉ chạy đúng tier (smoke/load/stress/spike/endurance), reset DB và môi trường trước mỗi lần đo, rồi so p95 với baseline trên raw `.jtl`. Cơ chế WARN/FAIL, chạy lại một lần, hai WARN liên tiếp và baseline chỉ promote sau hai PASS liên tiếp (khi đã đủ tối thiểu 3 mẫu) giúp giảm cảnh báo giả mà vẫn bắt được hồi quy. Phân tích trade-off cho thấy mô hình tốn khoảng `24–27 giờ runner/tháng` theo giả định 80 PR, 20 merge và 30 nightly — rẻ hơn nhiều so với chạy full mọi PR (`~50 giờ/tháng`) nhưng vẫn nhanh hơn chỉ chạy nightly.
+
+Bài học xuyên suốt là vai trò của con người trong quy trình AI-First: AI có thể đề xuất ngưỡng, đọc log và viết pipeline, nhưng con người phải xác minh số liệu, hiểu kiến trúc SUT (SQLite single-writer, monolith `server.js`, seed DB khi khởi động) và quyết định đánh đổi chi phí. Hạn chế của bài là mới đo trên một máy, một phiên bản SUT và chưa có CI thật; hướng phát triển là fork SUT + GitHub Actions, runner chuyên dụng, baseline nhiều phiên bản và cân nhắc PostgreSQL nếu tải ghi tăng. Với phạm vi hiện tại, mô hình đã đủ để biến kiểm thử hiệu năng từ một hoạt động cuối kỳ thành một cổng hồi quy nhẹ, có bằng chứng và có thể lặp lại.
 
 ### 7.2 Danh mục Phụ lục bắt buộc
 

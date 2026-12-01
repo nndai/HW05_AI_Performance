@@ -630,8 +630,70 @@ ok, bây giờ bạn cần làm hoàn tất task2, các file ai audit để sau,
 3. Đồng bộ Mục 3.4: thay dòng Stress từ statistics.json Total sang giá trị raw (101/652/802/979 ms), tách 15,12% luồng chính khỏi 1 HTTP 403 cố ý, thêm ghi chú nguồn số liệu.
 
 Các file AI Audit Report / AI Critique vẫn để sau theo yêu cầu. Chưa commit.
+```
 
-**Hiệu chỉnh:** sau khi rà lại raw `.jtl`, mục **"Error rate" không còn được tính là lỗi AI** vì lượt 18 đã tách đúng `5.253` lỗi SLA và `1` lỗi `403`; Mục 4.2 rút còn **4 phát hiện** (phân vị §3.4, `AvgConn`, p95–VU, ngưỡng Transactional) và bổ sung ghi chú giải thích. Đã tạo `analyze_jtl.py` + output `results/jtl_analysis.txt` để chứng minh các phép tính; giá trị p95 bucket `150–159 VUs` = `901 ms`, cửa sổ `[210–240 s]` = `924 ms`.
+> **Hiệu chỉnh:** sau khi rà lại raw `.jtl`, mục **"Error rate" không còn được tính là lỗi AI** vì lượt 18 đã tách đúng `5.253` lỗi SLA và `1` lỗi `403`; Mục 4.2 rút còn **4 phát hiện** (phân vị §3.4, `AvgConn`, p95–VU, ngưỡng Transactional) và bổ sung ghi chú giải thích. Đã tạo `analyze_jtl.py` + output `results/jtl_analysis.txt` để chứng minh các phép tính; giá trị p95 bucket `150–159 VUs` = `901 ms`, cửa sổ `[210–240 s]` = `924 ms`.
+
+
+## Lượt 23
+
+Tool: OpenCode (DeepSeek V4.1 Flash Free)
+
+Thời gian: 01/12/2026 10:47:01 (UTC+07:00; thời điểm hoàn tất lượt)
+
+### Prompt
+
+```text
+ok, giở đọc kỹ yêu cầu task3, dựa trên cấu trúc repo eshop-sut và 4 kịch bản jmeter hiện có, thiết kế mô hình kiểm thử hiệu năng liên tục theo dõi commit của sut cho mục 5.1 report md, nêu rõ quy tắc quyết định khi nào bỏ qua hay chạy load, stress, spike, endurance theo git diff và cơ chế gắn cờ suy giảm p95 so với baseline, làm từng giai đoạn cho task3, ko làm hết một lần, và hỏi lại nếu hướng dẫn của tôi đi sai với đề
+```
+
+### Output
+
+```text
+Đã đọc yêu cầu Task 3, khảo sát eshop-sut và 4 JMX, xác nhận hướng dẫn không đi sai với đề (Task 3 còn bắt buộc flow chart + trade-offs nên sẽ làm tiếp ở các giai đoạn sau).
+
+Đã viết Mục 5.1:
+- Theo dõi commit: upstream ttbhanh/eshop-sut không có .github/workflows; đề xuất fork + GitHub Actions (chính) hoặc pinned SHA/submodule + poller 15 phút (dự phòng).
+- Lọc git diff 2 tầng (path + hunk/symbol) vì backend/server.js là monolith; nêu các mẫu auth, categories, DB, dependency; diff lạ mặc định full.
+- Bảng quyết định: DOC/UI bỏ qua; COLD smoke; WARM load; HOT load+stress+spike; DB/DEP full; UNKNOWN T2/T3 kèm duyệt tay. PR tối đa 60 s Load; main chạy Load+Stress+Spike; Endurance chỉ nightly/release.
+- Phân tầng T0–T4 kèm tham số JMX và ngân sách thời gian.
+- Chuẩn hóa reset: database.js drop/seed, reset lockout FR-02, chặn phình dữ liệu do Stress để lại 3.844 category, không dùng run_servers.sh.
+- Baseline p95 từ raw .jtl, loại TD_*; baseline = trung vị 5 lần PASS; công thức WARN/FAIL, bảng ngưỡng, error rate/throughput/payload/RAM.
+
+Đã viết Mục 5.2: Mermaid flowchart 4 tầng Observe → Classify → Execute → Judge, có nhánh skip, PR/main/nightly, reset DB, PASS/WARN/FAIL, retry, issue, promote baseline.
+
+Chưa commit; Mục 5.3 còn placeholder.
+```
+
+
+## Lượt 24
+
+Tool: OpenCode (DeepSeek V4.1 Flash Free)
+
+Thời gian: 01/12/2026 11:16:51 (UTC+07:00)
+
+### Prompt
+
+```text
+log lại prompt lần trước, tiếp tục làm, vẽ lưu đồ mermaid flowchart cho quy trình kiểm thử hiệu năng liên tục trên vào mục 5.2 report md, viết mục 5.3 phân tích sự đánh đổi về chi phí và cảnh báo giả false alarms kèm cách giảm nhiễu, viết luôn mục 7.1 kết luận chung, hỏi lại nếu tôi hướng dẫn sai, log luôn prompt này
+```
+
+### Output
+
+```text
+Đã log prompt lượt 23 và lượt này vào prompt_log.md.
+
+Đã rà lại Mục 5.2: giữ Mermaid flowchart 4 tầng đã vẽ, kiểm tra lại các nhánh skip / PR / main / nightly / UNKNOWN và chú thích quyết định.
+
+Đã viết Mục 5.3:
+- Chi phí: bảng thời gian T1–T4 + setup, giả định 80 PR/20 merge/30 nightly, tổng ~24–27 giờ runner/tháng; so sánh full mọi PR (~50 giờ, phản hồi ~25 phút) và chỉ nightly (~13 giờ, phản hồi 24 giờ).
+- False alarms: nguồn nhiễu đặc thù EShop/SQLite (shared runner, single-writer, JIT/GC, dữ liệu trôi do startnextloop, lockout FR-02, version drift, đo tài nguyên thủ công).
+- Cách giảm nhiễu: runner chuyên dụng + fingerprint, reset DB, cố định định nghĩa p95, lặp/median/retry, ngưỡng % + sàn tuyệt đối + trần SLA, baseline 5 PASS, tách TD_*/FR-02, 2 WARN mới FAIL, quarantine flaky, theo dõi tỷ lệ false alarm.
+- Bảng chốt đánh đổi và kết luận chọn điểm cân bằng.
+
+Đã viết Mục 7.1: tóm tắt kết quả 4 kịch bản (Load/Endurance ổn định; Stress 15,12% vi phạm SLA từ 138 VUs; Spike 181,94 RPS p95 434 ms), bài học Task 2 (raw .jtl là nguồn gốc, AI vẫn đọc sai Total/AvgConn/p95–VU), mô hình Task 3 và hạn chế/hướng phát triển.
+
+Không thấy hướng dẫn nào đi sai với đề. Chưa commit.
 ```
 
 
