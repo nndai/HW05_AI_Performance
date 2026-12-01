@@ -743,3 +743,27 @@ commit, check lại toàn bộ bài
    - Report.md: điền đầy đủ §1.3 phần cứng + nhúng hardware_dxdiag.png; bổ sung lưu ý self-cleaning ở §2.3 và ~12 RPS ở §3.1; cập nhật bằng chứng lockout §3.3 theo timestamp thật 2026-12-01T18:04:46.702Z–.716Z; đồng bộ toàn bộ §3.4 & §3.5 bằng raw nearest-rank (Load p95 12 ms / 0.3% CPU / 25.8 MB; Stress p95 831 ms / 6,145 SLA lỗi 17.88% từ 124 VUs / 6.5% CPU / 130.7 MB; Spike p95 694 ms / 4.4% CPU / 201.8 MB; Endurance 19.12 RPS / p95 16 ms / 0.5% CPU / 37.2 MB) kèm nhúng 4 ảnh evidence; cập nhật đối chiếu §4.2–§4.3; sửa mô tả backend/package.json, metrics.json, cổng Connect p95/max và baseline ở §5.1–§5.3 & §7.1; thống nhất định dạng số.
    - README.md & bug_reports.md: cập nhật đồng bộ toàn bộ số liệu mới và tick mục ảnh chụp / dxdiag.
 ```
+
+
+## Lượt 27
+
+Tool: Antigravity
+
+Thời gian: 02/12/2026 02:08:24 (UTC+07:00)
+
+### Prompt
+
+```text
+commit những thứ còn lại, tạo agent skill theo yêu cầu đề bài, log lại prompt này
+```
+
+### Output
+
+```text
+1. Đã commit và push các thay đổi còn lại (README.md, Report.md, bug_reports.md với link repo GitHub và 2 GitHub Issues #1, #2) lên nhánh main (commit c9479a6).
+2. Đã xây dựng Agent Skill tái sử dụng theo Mục 7 đề HW05 tại agent-skill/perf-testing-workflow/:
+   - SKILL.md: quy trình 5 giai đoạn khép kín (SUT Discovery & E2E Mapping -> CSV & JMeter JMX Generation kèm các guardrail từ Human Review -> Smoke & Non-GUI Execution kèm reset DB/lockout -> Deterministic Raw .jtl Analysis chống bịa số -> Source-Verified Optimization Review & Audit Log).
+   - scripts/parse_jtl.py: script Python CLI tổng quát (nhận --jtl, --exclude-prefix TD_, --out-json, --out-md, --baseline) tính phân vị nearest-rank trực tiếp từ raw .jtl, tách lỗi HTTP vs SLA và hỗ trợ cổng hồi quy p95 cho Task 3.
+3. Đã kiểm thử thực tế scripts/parse_jtl.py trên cả 4 file raw .jtl trong results/ — kết quả khớp 100% (Load p95=12ms; Stress main_n=34,362, excluded=3, p95=831ms, http_err=0, sla_err=6,145 / 17.88%; Spike p95=694ms; Endurance p95=16ms).
+4. Đã cập nhật Mục 6 (Agent Skill) trong Report.md và ghi log lượt 27 vào prompt_log.md (chưa commit phần Agent Skill mới tạo).
+```

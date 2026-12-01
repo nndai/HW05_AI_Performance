@@ -618,8 +618,11 @@ Không có cấu hình nào tối ưu cho mọi tháng. Mô hình chọn điểm
 
 ## 6. Agent Skill
 
-- **Mục tiêu & Phạm vi tái sử dụng:** `[Mô tả Agent Skill tự động hóa quy trình performance testing & phân tích log .jtl cho các nhóm endpoint khác]`
-- **Đường dẫn mã nguồn Skill:** `[Đường dẫn thư mục skill]`
+- **Tên Skill:** `perf-testing-workflow`
+- **Mục tiêu & Phạm vi tái sử dụng:** Đóng gói trọn vẹn quy trình kiểm thử hiệu năng và phân tích log `.jtl` thô thành một Agent Skill chuẩn (`SKILL.md` + `scripts/parse_jtl.py`) để tái sử dụng cho bất kỳ nhóm endpoint REST API nào khác (ví dụ luồng Khách hàng `Login → Products → Cart → Checkout` hoặc CRUD Sản phẩm trên EShop). Skill áp dụng 5 giai đoạn có kỷ luật: (1) Khảo sát mã nguồn SUT & ánh xạ 3 nhóm `Auth-heavy`/`Read-heavy`/`Transactional`; (2) Sinh CSV & các `.jmx` Load/Stress/Spike/Endurance với 3 listener không trùng lặp, đường dẫn CSV động, `JSONPathAssertion`, tham số `${__P(...)}` và cô lập `tearDown` lockout; (3) Smoke check & chạy CLI Non-GUI kèm reset DB/lockout sạch giữa các lần chạy; (4) Chạy `scripts/parse_jtl.py` tính chính xác phân vị nearest-rank trực tiếp từ raw `.jtl` (loại trừ prefix `TD_`, tách `HTTP Error` vs `SLA Error`, xuất `metrics.json` + bảng Markdown và hỗ trợ kiểm tra hồi quy `--baseline` cho Task 3); (5) Đánh giá đề xuất tối ưu dựa trên mã nguồn thực tế (`Feasible` vs `Hallucinated`) và ghi nhật ký AI Audit.
+- **Đường dẫn mã nguồn Skill:**
+  - `agent-skill/perf-testing-workflow/SKILL.md`
+  - `agent-skill/perf-testing-workflow/scripts/parse_jtl.py` *(đã kiểm chứng chạy thực tế trên cả 4 tệp `.jtl` trong `results/`, khớp 100% số liệu `analyze_jtl.py`)*
 - **Video minh họa sử dụng Skill end-to-end (YouTube Unlisted):** `[Điền link YouTube]`
 
 ---
