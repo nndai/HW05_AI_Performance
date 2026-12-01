@@ -5,26 +5,26 @@ No statistics.json / HTML report is used.
 ==============================================================================
 
 [Load]
-  samples=2128 duration=178.131s throughput=11.95 req/s
-  mean=8.00ms p50=10ms p90=14ms p95=16ms p99=19ms max=51ms
+  samples=2108 duration=177.267s throughput=11.89 req/s
+  mean=6.98ms p50=9ms p90=11ms p95=12ms p99=16ms max=77ms
   errors=0 (0.00%)
   error response codes: {}
 
 [Stress]
-  samples=34735 duration=239.000s throughput=145.33 req/s
-  mean=209.47ms p50=101ms p90=652ms p95=802ms p99=979ms max=1322ms
-  errors=5254 (15.13%)
-  error response codes: {'200': 5253, '403': 1}
+  samples=34365 duration=239.602s throughput=143.43 req/s
+  mean=221.80ms p50=95ms p90=702ms p95=831ms p99=1032ms max=1358ms
+  errors=6146 (17.88%)
+  error response codes: {'200': 6145, '403': 1}
 
 [Spike]
-  samples=16192 duration=88.995s throughput=181.94 req/s
-  mean=292.73ms p50=293ms p90=402ms p95=434ms p99=487ms max=609ms
+  samples=12086 duration=89.414s throughput=135.17 req/s
+  mean=512.03ms p50=518ms p90=656ms p95=694ms p99=756ms max=877ms
   errors=0 (0.00%)
   error response codes: {}
 
 [Endurance]
-  samples=13722 duration=717.581s throughput=19.12 req/s
-  mean=8.02ms p50=10ms p90=14ms p95=16ms p99=21ms max=61ms
+  samples=13719 duration=717.678s throughput=19.12 req/s
+  mean=9.09ms p50=10ms p90=13ms p95=16ms p99=21ms max=41ms
   errors=0 (0.00%)
   error response codes: {}
 
@@ -32,107 +32,107 @@ No statistics.json / HTML report is used.
 PER-LABEL BREAKDOWN
 ==============================================================================
 [Load] per-label
-  01_POST_Login                    n=434    mean=    2.97 p95=    6 max=   51 err=0 (0.00%) avgBytes=640
-  02_GET_Categories                n=430    mean=    2.14 p95=    5 max=   16 err=0 (0.00%) avgBytes=807
-  03_POST_Create_Category          n=424    mean=   11.92 p95=   17 max=   28 err=0 (0.00%) avgBytes=306
-  04_PUT_Update_Category           n=423    mean=   11.58 p95=   16 max=   26 err=0 (0.00%) avgBytes=297
-  05_DELETE_Category               n=417    mean=   11.67 p95=   16 max=   23 err=0 (0.00%) avgBytes=297
+  01_POST_Login                    n=429    mean=    2.14 p95=    4 max=   77 err=0 (0.00%) avgBytes=640
+  02_GET_Categories                n=426    mean=    1.52 p95=    3 max=   11 err=0 (0.00%) avgBytes=795
+  03_POST_Create_Category          n=424    mean=   10.48 p95=   13 max=   20 err=0 (0.00%) avgBytes=306
+  04_PUT_Update_Category           n=417    mean=   10.59 p95=   13 max=   45 err=0 (0.00%) avgBytes=297
+  05_DELETE_Category               n=412    mean=   10.40 p95=   13 max=   26 err=0 (0.00%) avgBytes=297
 
 [Stress] per-label
-  01_POST_Login                    n=9207   mean=  139.81 p95=  533 max=  984 err=554 (6.02%) avgBytes=640
-  02_GET_Categories                n=8585   mean=  160.65 p95=  619 max= 1165 err=759 (8.84%) avgBytes=70167
-  03_POST_Create_Category          n=7748   mean=  339.67 p95=  915 max= 1322 err=2459 (31.74%) avgBytes=307
-  04_PUT_Update_Category           n=5288   mean=  285.16 p95=  895 max= 1226 err=1384 (26.17%) avgBytes=297
-  05_DELETE_Category               n=3904   mean=  120.32 p95=  389 max= 1066 err=97 (2.48%) avgBytes=297
+  01_POST_Login                    n=9451   mean=  137.92 p95=  555 max= 1071 err=643 (6.80%) avgBytes=640
+  02_GET_Categories                n=8808   mean=  174.90 p95=  716 max= 1349 err=970 (11.01%) avgBytes=90655
+  03_POST_Create_Category          n=7823   mean=  379.08 p95=  958 max= 1358 err=2935 (37.52%) avgBytes=307
+  04_PUT_Update_Category           n=4885   mean=  300.16 p95=  916 max= 1352 err=1490 (30.50%) avgBytes=297
+  05_DELETE_Category               n=3395   mean=  102.03 p95=  380 max= 1096 err=107 (3.15%) avgBytes=297
   TD_01_POST_Login_WrongPass_1     n=1      mean=    3.00 p95=    3 max=    3 err=0 (0.00%) avgBytes=314
-  TD_02_POST_Login_WrongPass_2     n=1      mean=   14.00 p95=   14 max=   14 err=0 (0.00%) avgBytes=314
-  TD_03_POST_Login_LockedOut_403   n=1      mean=    9.00 p95=    9 max=    9 err=1 (100.00%) avgBytes=342
+  TD_02_POST_Login_WrongPass_2     n=1      mean=   10.00 p95=   10 max=   10 err=0 (0.00%) avgBytes=314
+  TD_03_POST_Login_LockedOut_403   n=1      mean=   10.00 p95=   10 max=   10 err=1 (100.00%) avgBytes=342
 
 [Spike] per-label
-  01_POST_Login                    n=3288   mean=  293.77 p95=  446 max=  594 err=0 (0.00%) avgBytes=640
-  02_GET_Categories                n=3270   mean=  282.84 p95=  423 max=  595 err=0 (0.00%) avgBytes=3183
-  03_POST_Create_Category          n=3237   mean=  294.49 p95=  433 max=  608 err=0 (0.00%) avgBytes=307
-  04_PUT_Update_Category           n=3213   mean=  296.47 p95=  435 max=  606 err=0 (0.00%) avgBytes=297
-  05_DELETE_Category               n=3184   mean=  296.26 p95=  433 max=  609 err=0 (0.00%) avgBytes=297
+  01_POST_Login                    n=2464   mean=  503.90 p95=  704 max=  852 err=0 (0.00%) avgBytes=640
+  02_GET_Categories                n=2440   mean=  501.57 p95=  687 max=  877 err=0 (0.00%) avgBytes=270538
+  03_POST_Create_Category          n=2414   mean=  517.43 p95=  697 max=  860 err=0 (0.00%) avgBytes=307
+  04_PUT_Update_Category           n=2395   mean=  523.44 p95=  701 max=  864 err=0 (0.00%) avgBytes=297
+  05_DELETE_Category               n=2373   mean=  514.19 p95=  685 max=  803 err=0 (0.00%) avgBytes=297
 
 [Endurance] per-label
-  01_POST_Login                    n=2757   mean=    2.77 p95=    8 max=   61 err=0 (0.00%) avgBytes=640
-  02_GET_Categories                n=2753   mean=    2.14 p95=    7 max=   26 err=0 (0.00%) avgBytes=1059
-  03_POST_Create_Category          n=2744   mean=   11.75 p95=   17 max=   35 err=0 (0.00%) avgBytes=307
-  04_PUT_Update_Category           n=2738   mean=   11.81 p95=   17 max=   30 err=0 (0.00%) avgBytes=297
-  05_DELETE_Category               n=2730   mean=   11.71 p95=   17 max=   37 err=0 (0.00%) avgBytes=297
+  01_POST_Login                    n=2758   mean=    2.33 p95=    9 max=   36 err=0 (0.00%) avgBytes=640
+  02_GET_Categories                n=2749   mean=   10.92 p95=   18 max=   41 err=0 (0.00%) avgBytes=271056
+  03_POST_Create_Category          n=2741   mean=   10.82 p95=   16 max=   31 err=0 (0.00%) avgBytes=308
+  04_PUT_Update_Category           n=2737   mean=   10.73 p95=   16 max=   28 err=0 (0.00%) avgBytes=297
+  05_DELETE_Category               n=2734   mean=   10.70 p95=   17 max=   27 err=0 (0.00%) avgBytes=297
 
 ==============================================================================
 STRESS - DETAILED EVIDENCE
 ==============================================================================
 [Stress] error-rate decomposition
-  total samples                : 34735
-  DurationAssertion failures   : 5253 (responseCode 200)
+  total samples                : 34365
+  DurationAssertion failures   : 6145 (responseCode 200)
   intentional HTTP 403 (TD_03) : 1
-  main E2E samples             : 34732
-  main E2E error rate          : 5253/34732 = 15.1244%
-  aggregated rate incl. TD_03  : 5254/34735 = 15.1260%
+  main E2E samples             : 34362
+  main E2E error rate          : 6145/34362 = 17.8831%
+  aggregated rate incl. TD_03  : 6146/34365 = 17.8845%
 
 [Stress] connection setup (Connect column)
-  mean=0.0151ms max=27ms p95=0ms
+  mean=0.0139ms max=23ms p95=0ms
 
 [Stress] first SLA violation (>500 ms)
-  at +135.84s label=01_POST_Login elapsed=514ms allThreads=138
+  at +121.84s label=02_GET_Categories elapsed=542ms allThreads=124
 
 [Stress] fixed 30 s windows
   window        n     rps   mean    p95    max  maxVU  avgGetBytes
-  [  0- 30s]   961   32.03     6.5      16     57     31          815
-  [ 30- 60s]  2718   90.60     5.9      19     59     61         1477
-  [ 60- 90s]  4397  146.57    23.5      72    216     91         2209
-  [ 90-120s]  5398  179.93    89.1     200    368    122         2928
-  [120-150s]  5562  185.40   237.5     427    620    150         3692
-  [150-180s]  5584  186.13   309.7     890   1226    150        41522
-  [180-210s]  5342  178.07   336.0     890   1184    150       127219
-  [210-240s]  4773  159.10   382.1     924   1322    150       203523
+  [  0- 30s]   935   31.17     7.5      16     31     31         1525
+  [ 30- 60s]  2723   90.77     8.1      24     50     61         2197
+  [ 60- 90s]  4370  145.67    23.1      84    209     91         2877
+  [ 90-120s]  5314  177.13   101.0     238    491    121         3622
+  [120-150s]  5511  183.70   237.7     670   1137    150        10497
+  [150-180s]  5525  184.17   324.4     903   1352    150        76870
+  [180-210s]  5256  175.20   359.1     885   1155    150       163435
+  [210-240s]  4731  157.70   415.5    1004   1358    150       236048
 
 [Stress] p95 by concurrent threads (allThreads bucket)
   bucket      all_n  all_p95  tx_n  tx_p95
-    0-9       99      376    46      19
-   10-19     287       20   160      18
-   20-29     497       16   290      16
-   30-39     696        8   405       8
-   40-49     881        9   516       9
-   50-59    1064       23   624      23
-   60-69    1277       41   759      40
-   70-79    1434       74   843      69
-   80-89    1615       71   961      72
-   90-99    1699      141  1002     141
-  100-109   1822      155  1085     157
-  110-119   1859      216  1102     216
-  120-129   1819      272  1083     273
-  130-139   1840      361  1080     356
-  140-149   1870      460  1066     455
-  150-159  15976      901  5918     979
+    0-9       87       13    43      14
+   10-19     289       17   170      19
+   20-29     490       18   297     887
+   30-39     687       26   404      27
+   40-49     877       30   528      34
+   50-59    1100       18   648      21
+   60-69    1269        8   753       8
+   70-79    1451       64   871      67
+   80-89    1592      133   942     131
+   90-99    1706      133  1016     137
+  100-109   1757      290  1048     290
+  110-119   1843      230  1099     229
+  120-129   1818      383  1072     374
+  130-139   1856      507  1028     549
+  140-149   1817      750   859     837
+  150-159  15726      927  5325    1037
 
 [Stress] write-path counts
-  POST=7748 PUT=5288 DELETE=3904 (POST-DELETE=3844)
+  POST=7823 PUT=4885 DELETE=3395 (POST-DELETE=4428)
 
-[Stress] cited percentile indexes (nearest-rank, n=34735)
-  q=0.50 index=17367 value=101ms
-  q=0.90 index=31261 value=652ms
-  q=0.95 index=32997 value=802ms
-  q=0.99 index=34387 value=979ms
+[Stress] cited percentile indexes (nearest-rank, n=34365)
+  q=0.50 index=17182 value=95ms
+  q=0.90 index=30928 value=702ms
+  q=0.95 index=32646 value=831ms
+  q=0.99 index=34020 value=1032ms
 
 [Spike] per-label queue delay
-  01_POST_Login                    mean=293.77ms
-  02_GET_Categories                mean=282.84ms
-  03_POST_Create_Category          mean=294.49ms
-  04_PUT_Update_Category           mean=296.47ms
-  05_DELETE_Category               mean=296.26ms
+  01_POST_Login                    mean=503.90ms
+  02_GET_Categories                mean=501.57ms
+  03_POST_Create_Category          mean=517.43ms
+  04_PUT_Update_Category           mean=523.44ms
+  05_DELETE_Category               mean=514.19ms
 
 [Endurance] GET /api/categories payload bytes
-  min=358 avg=1059 max=1659
+  min=270344 avg=271056 max=271592
 
 ==============================================================================
 KEY VALUES CITED IN Report.md
 ==============================================================================
-Stress n=34735 p50=101 p90=652 p95=802 p99=979 max=1322
-Stress Connect mean=0.0151 max=27
-Stress main-flow error rate=15.1244% (5253/34732); intentional 403=1
-Spike per-label mean range=282.84-296.47ms; GET mean=282.84ms
-Stress GET avg bytes: [0-30s]=815, [210-240s]=203523, max=232413
+Stress n=34365 p50=95 p90=702 p95=831 p99=1032 max=1358
+Stress Connect mean=0.0139 max=23
+Stress main-flow error rate=17.8831% (6145/34362); intentional 403=1
+Spike per-label mean range=501.57-523.44ms; GET mean=501.57ms
+Stress GET avg bytes: [0-30s]=1525, [210-240s]=236048, max=266833
