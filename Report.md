@@ -11,7 +11,7 @@
 | **Mã bài tập** | HW05-AI — Kiểm thử Hiệu năng (Performance Testing) |
 | **Sinh viên thực hiện** | `[Họ và tên]` |
 | **MSSV** | `23120226` |
-| **Kho GitHub công khai** | `[Điền link GitHub repository]` |
+| **Kho GitHub công khai** | `https://github.com/nndai/HW05_AI_Performance` |
 | **Công cụ kiểm thử** | Apache JMeter `5.6.3` (Java `24`, chạy CLI Non-GUI) |
 | **Công cụ giám sát tài nguyên** | Task Manager / PowerShell Process Telemetry (`node.exe` CPU% & WorkingSet MB) |
 | **Công cụ AI sử dụng** | Antigravity (và các công cụ khai báo trong AI Audit Report) |
@@ -226,8 +226,12 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 
 | Issue | Mô tả | Mức độ | Link / ảnh chụp |
 | :---: | :--- | :---: | :--- |
-| 1 | `FR-02`: khóa tài khoản sau 2 lần sai (`login_attempts + 2` ở `server.js` dòng 54) thay vì 3 lần | Medium | `[Điền link issue + ảnh]` |
-| 2 | Độ trễ vượt 500 ms khi Stress từ ~124 VUs (`6,145` mẫu vi phạm, Max `1,358 ms`, p95 `831 ms`) | High | `[Điền link issue + ảnh]` |
+| **#1** | `FR-02`: khóa tài khoản sau 2 lần sai (`login_attempts + 2` ở `server.js` dòng 54) thay vì 3 lần | Medium | [Issue #1](https://github.com/nndai/HW05_AI_Performance/issues/1) — `evidence/github_issues/bug1_fr02_lockout_403.png` |
+| **#2** | Độ trễ vượt 500 ms khi Stress từ ~124 VUs (`6,145` mẫu vi phạm, Max `1,358 ms`, p95 `831 ms`) | High | [Issue #2](https://github.com/nndai/HW05_AI_Performance/issues/2) — `evidence/github_issues/bug2_stress_response_time_500ms.png` |
+
+![Bug 1 FR-02 Lockout 403](evidence/github_issues/bug1_fr02_lockout_403.png)
+
+![Bug 2 Stress Response Time](evidence/github_issues/bug2_stress_response_time_500ms.png)
 
 ---
 

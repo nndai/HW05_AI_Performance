@@ -6,6 +6,8 @@ Nội dung dưới đây dùng để tạo GitHub Issues. Số liệu trích t�
 
 ## Issue 1 — [FR-02] Tài khoản bị khóa sau 2 lần đăng nhập sai (đề bài/FR-02 quy định 3 lần)
 
+**GitHub Issue:** https://github.com/nndai/HW05_AI_Performance/issues/1
+**Ảnh minh họa:** `evidence/github_issues/bug1_fr02_lockout_403.png`
 **Labels:** `bug`, `FR-02`, `auth`
 **Severity:** Medium (sai nghiệp vụ, gây khóa nhầm người dùng)
 
@@ -46,6 +48,8 @@ Giá trị `403` ở `TD_03` là lỗi **cố ý** từ tearDown để chứng m
 
 ## Issue 2 — [Performance] Độ trễ vượt 500 ms khi tải Stress ≥ ~124 VUs (SQLite bão hòa)
 
+**GitHub Issue:** https://github.com/nndai/HW05_AI_Performance/issues/2
+**Ảnh minh họa:** `evidence/github_issues/bug2_stress_response_time_500ms.png`
 **Labels:** `performance`, `stress`, `database`
 **Severity:** High (không có lỗi HTTP nhưng vi phạm SLA, độ trễ tăng ~30–80 lần so với Load)
 
