@@ -18,8 +18,8 @@
 | **Các nhóm endpoint đã bao phủ** | **Auth-heavy** (`POST /api/login`, JWT `authenticateToken`), **Read-heavy** (`GET /api/categories`), **Transactional** (`POST` / `PUT` / `DELETE /api/categories`) |
 | **Ánh xạ FR (SRS/Đề bài)** | `FR-02` (Đăng nhập & khóa tài khoản), `FR-12` (Kiểm soát truy cập), `FR-14` (Quản lý danh mục CRUD) |
 | **Các kịch bản đã chạy** | `[x] Load (3p)` / `[x] Stress (4p)` / `[x] Spike (1.5p)` / `[x] Endurance (12p)` |
-| **Ngưỡng chịu tải bền bỉ (Endurance threshold)** | `19.12 RPS` toàn phiên (`~20.0 RPS` ổn định), `p95 = 16.00 ms`, `p99 = 21.00 ms`, `Max = 61 ms`, `0.00%` lỗi (`13,722` samples), RAM ceiling `~63 MB` (không memory leak), CPU peak `~0.6%` |
-| **Số lượng lỗi / vấn đề hiệu năng** | `[Cập nhật số lượng & link GitHub Issues]` |
+| **Ngưỡng chịu tải bền bỉ (Endurance threshold)** | `19.12 RPS` toàn phiên (`~19.8–20.2 RPS` ổn định), `p95 = 16 ms`, `p99 = 21 ms`, `Max = 41 ms`, `0.00%` lỗi (`13,719` samples), `node` CPU `0.5%`, RAM `37.2 MB` (Task Manager, không memory leak) |
+| **Số lượng lỗi / vấn đề hiệu năng** | `2` vấn đề đã lập báo cáo trong `bug_reports.md` (1 lỗi nghiệp vụ `FR-02` khóa sau 2 lần sai + 1 vấn đề hiệu năng Stress vượt SLA 500 ms từ ~124 VUs) — `[Điền link GitHub Issues]` |
 | **Video Demo** | `[Điền link YouTube Unlisted]` |
 
 ---
@@ -47,7 +47,7 @@
 - [x] `.gitignore` — Cấu hình bỏ qua tệp tạm
 - [x] Test plans (`23120226_Load_20261130.jmx`, `Stress`, `Spike`, `Endurance`) + dữ liệu CSV (`data/admin_categories.csv`)
 - [x] 4 tệp log `.jtl` thô (`results/`) & 4 thư mục báo cáo HTML (`reports/`)
-- [ ] Ảnh chụp màn hình trình giám sát tài nguyên & báo cáo phần cứng (`dxdiag`)
+- [x] Ảnh chụp màn hình trình giám sát tài nguyên & báo cáo phần cứng (`evidence/hardware_dxdiag.png` và 4 ảnh `evidence/*_resource_monitor.png`)
 - [ ] AI Audit Report & AI Critique (200–300 từ, Markdown + PDF)
 - [ ] `git_commit_log.txt` — Nhật ký Git commit
 - [ ] Báo cáo lỗi / vấn đề hiệu năng (GitHub Issues + ảnh chụp, nếu có)

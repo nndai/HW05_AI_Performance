@@ -71,7 +71,7 @@
           <stringProp name="RandomTimer.range">400.0</stringProp>
         </UniformRandomTimer>
         <hashTree/>
-        <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="Duration Assertion (SLA &lt;= 400ms)" enabled="true">
+        <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="Duration Assertion (SLA &lt;= 500ms)" enabled="true">
           <stringProp name="DurationAssertion.duration">500</stringProp>
         </DurationAssertion>
         <hashTree/>

@@ -697,3 +697,49 @@ Không thấy hướng dẫn nào đi sai với đề. Chưa commit.
 ```
 
 
+
+## Lượt 25
+
+Tool: Antigravity
+
+Thời gian: 02/12/2026 01:29:27 (UTC+07:00)
+
+### Prompt
+
+```text
+ok, tôi đã quay và chụp lại ảnh, video để mai up, bây giờ đọc ảnh, đổi tên lại cho chuẩn, đưa ảnh vào chổ nào đó chuẩn
+```
+
+### Output
+
+```text
+Đã đọc toàn bộ 5 ảnh trong AI Templates/screenshots/, đổi tên theo chuẩn và copy vào thư mục evidence/ trong repo làm việc (giữ nguyên bản gốc):
+- dxdiag.png -> evidence/hardware_dxdiag.png (DESKTOP-P5540, Windows 11 Pro Build 26300, Dell Precision 5540, Intel i7-9850H 2.60GHz 12 CPUs, 16384 MB RAM).
+- Screenshot 2026-12-02 012452.png -> evidence/load_resource_monitor.png (Load 00:57:04, chụp lúc 01:25, Active 20, node CPU 0.3%, RAM 25.8 MB).
+- Screenshot 2026-12-02 012631.png -> evidence/stress_resource_monitor.png (Stress 01:00:45, chụp lúc 03:44, Active 150, Err 5003 / 15.78%, node CPU 6.5%, RAM 130.7 MB).
+- Screenshot 2026-12-02 012655.png -> evidence/spike_resource_monitor.png (Spike 01:05:50, chụp lúc 01:09, Active 120, node CPU 4.4%, RAM 201.8 MB).
+- Screenshot 2026-12-02 012712.png -> evidence/endurance_resource_monitor.png (Endurance 01:07:58, chụp lúc 06:31, Active 30, 19.8/s, node CPU 0.5%, RAM 37.2 MB).
+```
+
+
+## Lượt 26
+
+Tool: Antigravity
+
+Thời gian: 02/12/2026 01:32:33 (UTC+07:00)
+
+### Prompt
+
+```text
+commit, check lại toàn bộ bài
+```
+
+### Output
+
+```text
+1. Đã chạy lại analyze_jtl.py trên 4 tệp raw .jtl mới nhất (02/12/2026 00:57–01:20), thu thập thông số máy (Node v24.11.0, Java 24, NVMe SK hynix 512GB) và commit đợt kết quả + ảnh mới trước (commit e635439).
+2. Đã sửa đồng bộ toàn bộ 4 tệp (chưa commit đợt sửa này):
+   - 23120226_Stress_20261130.jmx: đổi tên Duration Assertion (SLA <= 400ms) -> 500ms cho khớp giá trị thực.
+   - Report.md: điền đầy đủ §1.3 phần cứng + nhúng hardware_dxdiag.png; bổ sung lưu ý self-cleaning ở §2.3 và ~12 RPS ở §3.1; cập nhật bằng chứng lockout §3.3 theo timestamp thật 2026-12-01T18:04:46.702Z–.716Z; đồng bộ toàn bộ §3.4 & §3.5 bằng raw nearest-rank (Load p95 12 ms / 0.3% CPU / 25.8 MB; Stress p95 831 ms / 6,145 SLA lỗi 17.88% từ 124 VUs / 6.5% CPU / 130.7 MB; Spike p95 694 ms / 4.4% CPU / 201.8 MB; Endurance 19.12 RPS / p95 16 ms / 0.5% CPU / 37.2 MB) kèm nhúng 4 ảnh evidence; cập nhật đối chiếu §4.2–§4.3; sửa mô tả backend/package.json, metrics.json, cổng Connect p95/max và baseline ở §5.1–§5.3 & §7.1; thống nhất định dạng số.
+   - README.md & bug_reports.md: cập nhật đồng bộ toàn bộ số liệu mới và tick mục ảnh chụp / dxdiag.
+```

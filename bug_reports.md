@@ -28,13 +28,13 @@ if (newAttempts >= 3) { lockedUntil = new Date(Date.now() + 180000).toISOString(
 - Mong đợi: sau 2 lần sai vẫn đăng nhập được; chỉ khóa sau lần sai thứ 3.
 
 ### Dẫn chứng (tearDown trong `results/23120226_Stress_20261130.jtl`)
-| Sampler | Mật khẩu | HTTP | elapsed |
-| :--- | :--- | :---: | :---: |
-| `TD_01_POST_Login_WrongPass_1` | sai | 401 | 3 ms |
-| `TD_02_POST_Login_WrongPass_2` | sai | 401 | 14 ms |
-| `TD_03_POST_Login_LockedOut_403` | **đúng** | **403** | 9 ms |
+| Sampler | Mật khẩu | HTTP | elapsed | Timestamp (UTC) |
+| :--- | :--- | :---: | :---: | :---: |
+| `TD_01_POST_Login_WrongPass_1` | sai | 401 | 3 ms | `2026-12-01T18:04:46.702Z` |
+| `TD_02_POST_Login_WrongPass_2` | sai | 401 | 10 ms | `2026-12-01T18:04:46.706Z` |
+| `TD_03_POST_Login_LockedOut_403` | **đúng** | **403** | 10 ms | `2026-12-01T18:04:46.716Z` |
 
-Trạng thái SQLite ngay sau test: `test@eshop.com` → `login_attempts: 4`, `locked_until: "2026-11-30T11:52:35.452Z"` (4 = 2 + 2, đúng với phép cộng `+ 2`).
+Trạng thái SQLite ngay sau test: `test@eshop.com` → `login_attempts: 4`, `locked_until` đặt sau `TD_02` đúng 3 phút (`+180000 ms`, 4 = 2 + 2 đúng với phép cộng `+ 2`).
 
 ### Đề xuất sửa
 Đổi thành `user.login_attempts + 1`. Khi đăng nhập thành công hoặc hết hạn khóa thì reset `login_attempts`.
@@ -44,13 +44,13 @@ Giá trị `403` ở `TD_03` là lỗi **cố ý** từ tearDown để chứng m
 
 ---
 
-## Issue 2 — [Performance] Độ trễ vượt 500 ms khi tải Stress ≥ ~138 VUs (SQLite bão hòa)
+## Issue 2 — [Performance] Độ trễ vượt 500 ms khi tải Stress ≥ ~124 VUs (SQLite bão hòa)
 
 **Labels:** `performance`, `stress`, `database`
-**Severity:** High (không có lỗi HTTP nhưng vi phạm SLA, độ trễ tăng ~25–130 lần so với Load)
+**Severity:** High (không có lỗi HTTP nhưng vi phạm SLA, độ trễ tăng ~30–80 lần so với Load)
 
 ### Mô tả
-Dưới kịch bản Stress (150 VUs, ramp-up 150 s, 240 s, Duration Assertion 500 ms), hệ thống không trả lỗi HTTP nhưng thời gian phản hồi vượt 500 ms. Throughput chạm trần ~180–183 RPS rồi giảm xuống 164.61 RPS, p95 tăng mạnh.
+Dưới kịch bản Stress (150 VUs, ramp-up 150 s, 240 s, Duration Assertion 500 ms), hệ thống không trả lỗi HTTP nhưng thời gian phản hồi vượt 500 ms. Throughput chạm trần ~184 RPS rồi giảm xuống 157.70 RPS, p95 tăng mạnh.
 
 ### Các bước tái hiện
 1. Khởi động backend sạch: `node server.js` (cổng 3000; nếu lỗi `EACCES` trên Windows thì `net stop winnat && net start winnat` bằng quyền Admin).
@@ -61,21 +61,21 @@ Dưới kịch bản Stress (150 VUs, ramp-up 150 s, 240 s, Duration Assertion 5
    (CSV `data/admin_categories.csv`, luồng login → GET → POST → PUT → DELETE `/api/categories`, think-time 300–700 ms, `Duration Assertion` 500 ms).
 3. Quan sát cột `success`/`failureMessage` trong `.jtl`.
 
-### Số liệu dẫn chứng (tính từ raw `.jtl`, 34,735 samples)
-- Tổng: 145.33 RPS, Mean 209.47 ms, Med 101 ms, p90 652 ms, **p95 802 ms**, **p99 979 ms**, Max **1,322 ms**.
-- **5,253** mẫu vi phạm "lasted too long > 500 ms", toàn bộ vẫn trả HTTP 200 (0 lỗi 4xx/5xx ở luồng chính).
-- Vi phạm đầu tiên: **+135.84 s**, **138 active VUs**, `01_POST_Login` = 514 ms.
-- Theo endpoint (Stress): `03_POST_Create_Category` 31.74% vi phạm (p95 915 ms), `04_PUT_Update_Category` 26.17% (p95 895 ms), `02_GET_Categories` 8.84% (p95 619 ms), `01_POST_Login` 6.02% (p95 533 ms), `05_DELETE_Category` 2.48% (p95 388.8 ms).
-- Theo cửa sổ 30 s: RPS đỉnh 182.95 (120–150 s) rồi giảm 180.32 → 174.15 → 164.61; tỷ lệ vi phạm 1.15% → 29.78% → 32.48% → 37.54%.
-- So với Load (20 VUs): p95 chỉ 16 ms, 0 lỗi → độ trễ tăng hàng chục lần.
+### Số liệu dẫn chứng (tính từ raw `.jtl` bằng `analyze_jtl.py`, 34,365 samples)
+- Tổng: `143.43 RPS`, Mean `221.80 ms`, Med `95 ms`, p90 `702 ms`, **p95 `831 ms`**, **p99 `1,032 ms`**, Max **`1,358 ms`**.
+- **`6,145`** mẫu vi phạm "lasted too long > 500 ms" (`17.88%` trên `34,362` mẫu luồng chính), toàn bộ vẫn trả HTTP 200 (`0` lỗi 4xx/5xx ở luồng chính).
+- Vi phạm đầu tiên: **`+121.84 s`**, **`124` active VUs**, `02_GET_Categories = 542 ms`.
+- Theo endpoint (Stress, raw nearest-rank): `03_POST_Create_Category` `37.52%` vi phạm (p95 `958 ms`), `04_PUT_Update_Category` `30.50%` (p95 `916 ms`), `02_GET_Categories` `11.01%` (p95 `716 ms`), `01_POST_Login` `6.80%` (p95 `555 ms`), `05_DELETE_Category` `3.15%` (p95 `380 ms`).
+- Theo cửa sổ 30 s: RPS đạt đỉnh `184.17` (`[150–180 s]`) rồi giảm `175.20 → 157.70` (`[210–240 s]`), p95 lên tới `1,004 ms`.
+- So với Load (20 VUs): p95 chỉ `12 ms`, 0 lỗi → độ trễ tăng gần 70 lần.
 
 ### Nguyên nhân khả dĩ
-- SQLite ở chế độ journal mặc định, khóa ghi cấp tệp (`database.js` dòng 5–11, không bật WAL), làm cả `GET` bị chậm khi hàng đợi ghi bão hòa. `AvgConn` chỉ 0.02 ms và `AvgLat ≈ Mean` nên độ trễ nằm ở xử lý backend/DB, không phải mạng.
-- `GET /api/categories` trả toàn bảng, không phân trang (`server.js` dòng 243–247). Do `POST`/`PUT` vi phạm SLA làm `startnextloop` bỏ qua `DELETE` (7,748 POST vs 3,904 DELETE), bảng tồn dư ~3,844 bản ghi, `bytes` của GET tăng từ 815 B lên 203,523 B (Max 232,413 B).
+- SQLite ở chế độ journal mặc định, khóa ghi cấp tệp (`database.js` dòng 5–11, không bật WAL), làm cả `GET` bị chậm khi hàng đợi ghi bão hòa. Cột `Connect` có `mean = 0.0139 ms`, `p95 = 0 ms`, `max = 23 ms` nên độ trễ nằm ở xử lý backend/DB, không phải mạng.
+- `GET /api/categories` trả toàn bảng, không phân trang (`server.js` dòng 243–247). Do `POST`/`PUT` vi phạm SLA làm `startnextloop` bỏ qua `DELETE` (`7,823 POST` vs `3,395 DELETE`), bảng tồn dư `4,428` bản ghi, `bytes` trung bình của GET tăng từ `1,525 B` lên `236,048 B` (`Max = 266,833 B`).
 - `POST /api/login` luôn `UPDATE users` kể cả khi đăng nhập đúng (`server.js` dòng 47–50).
 
 ### Đề xuất khắc phục
 Bật WAL + `busy_timeout`, phân trang `GET /api/categories`, cache danh mục, chỉ `UPDATE users` khi `login_attempts > 0`. SLA đề xuất: p95 ≤ 450–500 ms ở tải đỉnh, ≤ 15–30 ms ở tải thường.
 
 ### Tệp đính kèm cho issue
-`results/23120226_Stress_20261130.jtl`, `reports/stress_html/index.html` và ảnh chụp trang Aggregate/Response Times của report (cần tự chụp).
+`results/23120226_Stress_20261130.jtl`, `reports/stress_html/index.html`, `evidence/stress_resource_monitor.png` và ảnh chụp trang Aggregate/Response Times của report.

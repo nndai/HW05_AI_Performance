@@ -32,14 +32,16 @@
 
 | Thành phần | Thông số |
 | :--- | :--- |
-| **Hostname** | `[Điền Hostname]` |
-| **Hệ điều hành (OS)** | `[Windows ...]` |
-| **CPU** | `[Model, số nhân/luồng, xung nhịp]` |
-| **RAM** | `[Dung lượng, bus]` |
-| **Ổ cứng (Disk)** | `[SSD/NVMe ...]` |
-| **Node.js / Java / JMeter** | `[Phiên bản cụ thể]` |
+| **Hostname** | `DESKTOP-P5540` |
+| **Hệ điều hành (OS)** | `Windows 11 Pro 64-bit (10.0, Build 26300)` |
+| **CPU** | `Intel(R) Core(TM) i7-9850H CPU @ 2.60GHz (12 CPUs)` |
+| **RAM** | `16,384 MB (16 GB)` *(Dell Precision 5540)* |
+| **Ổ cứng (Disk)** | `PC601 NVMe SK hynix 512GB (SSD)` + `ST500LT012-1DG142 (HDD 500GB)` |
+| **Node.js / Java / JMeter** | `Node.js v24.11.0` / `Java 24 (build 24+36-3646)` / `Apache JMeter 5.6.3` |
 
-- **Ảnh chụp phần cứng (`dxdiag`):** `[Chèn ảnh chụp tại đây]`
+- **Ảnh chụp phần cứng (`dxdiag`):**
+
+![Hardware Specification dxdiag](evidence/hardware_dxdiag.png)
 
 ---
 
@@ -80,7 +82,7 @@ flowchart LR
    - **Bước 2 (`GET /api/categories`)** truy vấn đọc toàn bảng `SELECT * FROM categories` từ SQLite và serialize danh sách đối tượng JSON trả về cho client.
 3. **Transactional (Giao dịch — thay đổi trạng thái DB):**
    - Chuỗi **Bước 3 → 4 → 5 (`POST` → `PUT` → `DELETE /api/categories`)** thực hiện trọn vẹn vòng đời ghi `INSERT` → `UPDATE` → `DELETE` trên bảng `categories` của SQLite.
-   - Việc xóa lại đúng `${categoryId}` vừa tạo giúp luồng **tự dọn dẹp (self-cleaning)** qua nhiều vòng lặp, không làm phình bảng `categories` và không tác động vào 3 danh mục seed mặc định (`id` 1–3).
+   - Việc xóa lại đúng `${categoryId}` vừa tạo giúp luồng **tự dọn dẹp (self-cleaning)** qua nhiều vòng lặp trong điều kiện không phát sinh assertion failure, không tác động vào 3 danh mục seed mặc định (`id` 1–3). *(Lưu ý thực nghiệm: dưới kịch bản Stress khi `POST`/`PUT` vi phạm Duration Assertion `500 ms`, cấu hình `startnextloop` sẽ bỏ qua bước `DELETE`, làm tồn dư bản ghi và phình payload `GET /api/categories` — được phân tích chi tiết ở §3.4 và §4.2).*
 
 ### 2.4 Ánh xạ Yêu cầu Chức năng (FR Mapping)
 
@@ -116,7 +118,7 @@ Qua rà soát trực tiếp `eshop-sut/backend/server.js` và `eshop-sut/backend
 
 **Lý do chọn tham số cho từng kịch bản:**
 
-- **Load (`20 VUs`, ramp-up `40s`, think-time `1–2s`, chạy `3 phút`):** Mô phỏng tải quản trị thực tế ở mức ổn định (~12–15 RPS). Ramp-up `40s` đưa tải vào mượt mà, tránh spike giả lúc khởi động; think-time `1–2s` phản ánh thao tác nhập/xác nhận của admin và giữ tranh chấp ghi SQLite trong ngưỡng chịu được (kỳ vọng tỷ lệ lỗi ≈ 0%).
+- **Load (`20 VUs`, ramp-up `40s`, think-time `1–2s`, chạy `3 phút`):** Mô phỏng tải quản trị thực tế ở mức ổn định (~12 RPS). Ramp-up `40s` đưa tải vào mượt mà, tránh spike giả lúc khởi động; think-time `1–2s` phản ánh thao tác nhập/xác nhận của admin và giữ tranh chấp ghi SQLite trong ngưỡng chịu được (kỳ vọng tỷ lệ lỗi ≈ 0%).
 - **Stress (`150 VUs`, ramp-up `150s`, think-time `0.3–0.7s`, chạy `4 phút`):** Tăng dần `1 VU/s` qua `150s` rồi giữ đỉnh `90s` để quan sát rõ điểm uốn tăng độ trễ `p95` và ngưỡng gãy (`SQLITE_BUSY` / HTTP 500) trên SQLite3 mà không làm treo máy cá nhân do JMeter quá tải.
 - **Spike (`120 VUs`, ramp-up `5s`, think-time `0.2–0.5s`, chạy `1.5 phút`):** Ramp-up cực ngắn (`5s`) dồn 120 VU vào gần như tức thời để kiểm tra phản ứng của Node event loop và khóa ghi SQLite trước xung tải đột biến, đồng thời đánh giá khả năng phục hồi trong `85s` còn lại. Listener `View Results Tree` chỉ lưu lỗi hoặc chạy Non-GUI để tránh tràn RAM.
 
@@ -132,14 +134,13 @@ Qua rà soát trực tiếp `eshop-sut/backend/server.js` và `eshop-sut/backend
 
 ### 3.3 Xử lý Reset Account Lockout giữa các lần chạy
 
-Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop) dùng tài khoản `test@eshop.com` gửi sai mật khẩu 2 lần (`TD_01`, `TD_02` → `HTTP 401`, do `server.js` cộng `login_attempts + 2 >= 3` khóa 3 phút) rồi gửi đúng `Test1234!` (`TD_03`) để kích hoạt và bắt thực tế mã **`HTTP 403` (FR-02 Account Lockout)**, sau đó thực hiện quy trình reset giữa các lần chạy:
+Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop) dùng tài khoản `test@eshop.com` gửi sai mật khẩu 2 lần (`TD_01`, `TD_02` → `HTTP 401`, do `server.js` dòng 54–58 cộng `login_attempts + 2 >= 3` và khóa 3 phút) rồi gửi đúng `Test1234!` (`TD_03`) để kích hoạt và bắt thực tế mã **`HTTP 403` (FR-02 Account Lockout)** tại `2026-12-01T18:04:46.716Z` (`01:04:46` GMT+7 ngày `02/12/2026`, trích trực tiếp từ `results/23120226_Stress_20261130.jtl`), sau đó thực hiện quy trình reset giữa các lần chạy:
 
 1. **Kiểm tra trạng thái bảng `users` ngay sau Stress (trước reset):**
    ```powershell
-   node -e "const s=require('sqlite3'); const db=new s.Database('./database.sqlite'); db.all('SELECT id, email, login_attempts, locked_until FROM users', (e,r)=>{ console.log(JSON.stringify(r)); db.close(); });"
+   node -e "const s=require('sqlite3'); const db=new s.Database('./database.sqlite'); db.all('SELECT id, email, login_attempts, locked_until FROM users', (e,r)=>{ console.log('BEFORE:', JSON.stringify(r)); db.close(); });"
    ```
-   - **Kết quả thực tế sau Stress (bị khóa thật):**
-     `[{"id":1,"email":"admin@eshop.com","login_attempts":0,"locked_until":null},{"id":2,"email":"test@eshop.com","login_attempts":4,"locked_until":"2026-11-30T11:52:35.452Z"}]`
+   - **Kết quả ghi nhận:** `admin@eshop.com` giữ `login_attempts = 0, locked_until = null`, còn `test@eshop.com` bị khóa thật với `login_attempts = 4` và `locked_until` đặt sau thời điểm `TD_02` (`18:04:46.706Z`) đúng 3 phút (`+180000 ms`).
 2. **Thực thi lệnh reset lockout:**
    ```powershell
    node -e "const s=require('sqlite3'); const db=new s.Database('./database.sqlite'); db.run('UPDATE users SET login_attempts = 0, locked_until = NULL', function(){ console.log('RESET_LOCKOUT_CHANGES:', this.changes); db.close(); });"
@@ -147,50 +148,58 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
    - **Kết quả:** `RESET_LOCKOUT_CHANGES: 2`.
 3. **Xác minh lại bảng `users` sau reset:**
    - **Kết quả:** `[{"id":1,"email":"admin@eshop.com","login_attempts":0,"locked_until":null},{"id":2,"email":"test@eshop.com","login_attempts":0,"locked_until":null}]`
-4. **Khởi động lại backend (`node server.js`):** Để `database.js` chạy lại `initDatabase()`, đảm bảo bảng `users` và `categories` sạch hoàn toàn trước kịch bản tiếp theo.
+4. **Khởi động lại backend (`node server.js`):** Khuyến nghị restart giữa các kịch bản để `initDatabase()` làm sạch toàn bộ bảng `categories` (trong phiên đo ngày `02/12/2026`, sau khi reset lockout bằng lệnh SQL ở bước 2, phiên `Spike` và `Endurance` tiếp tục chạy trên cùng instance DB có dữ liệu tồn dư từ Stress → phản ánh rõ hiệu ứng phình payload `GET /api/categories` ~`270 KB`, đồng thời xác nhận cơ chế reset lockout đã mở khóa thành công).
 
 ### 3.4 Kết quả thực thi Load, Stress và Spike
 
-#### a) Bảng tổng hợp chỉ số hiệu năng
+#### a) Bảng tổng hợp chỉ số hiệu năng (tính từ raw `.jtl` bằng `analyze_jtl.py`)
 
-| Kịch bản | Tổng Samples | Throughput (RPS) | Avg (ms) | Median / p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Error Rate (%) | CPU Peak (%) | RAM Peak (MB) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Load** (`20 VUs`, 3p) | `2,128` | `11.95` | `8.00` | `10.00` | `14.00` | `16.00` | `19.00` | `0.00%` | `[Từ Task Manager]` *(đo nền ~0.7%)* | `[Từ Task Manager]` *(đo nền ~59 MB)* |
-| **Stress** (`150 VUs`, 4p, SLA ≤ 500ms + `tearDown` FR-02) | `34,735` | `145.33` | `209.47` | `101.00` | `652.00` | `802.00` | `979.00` | `15.12%` *(5,253 SLA > 500ms trên 34,732 mẫu luồng chính; 1 HTTP 403 cố ý ở tearDown)* | `[Từ Task Manager]` *(đo nền ~7.6%)* | `[Từ Task Manager]` *(đo nền ~280 MB)* |
-| **Spike** (`120 VUs`, 5s ramp, 1.5p) | `16,192` | `181.94` | `292.73` | `293.00` | `402.00` | `434.00` | `487.00` | `0.00%` | `[Từ Task Manager]` *(đo nền ~3.2%)* | `[Từ Task Manager]` *(đo nền ~86 MB)* |
+| Kịch bản | Tổng Samples | Throughput (RPS) | Avg (ms) | Median / p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | HTTP Error (%) | SLA Violation Rate (%) | Node CPU (%) *(Task Mgr)* | Node RAM (MB) *(Task Mgr)* |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Load** (`20 VUs`, 3p) | `2,108` | `11.89` | `6.98` | `9` | `11` | `12` | `16` | `0.00%` | `0.00%` | `0.3%` | `25.8 MB` |
+| **Stress** (`150 VUs`, 4p, SLA ≤ 500ms + `tearDown` FR-02) | `34,365` *(luồng chính: `34,362`)* | `143.43` | `221.80` | `95` | `702` | `831` | `1,032` | `0.00%` *(luồng chính; +1 `403` cố ý ở `TD_03`)* | `17.88%` *(`6,145 / 34,362` > 500ms)* | `6.5%` | `130.7 MB` |
+| **Spike** (`120 VUs`, 5s ramp, 1.5p) | `12,086` | `135.17` | `512.03` | `518` | `656` | `694` | `756` | `0.00%` | `0.00%` *(không gắn SLA 500ms)* | `4.4%` | `201.8 MB` |
 
-> *Ghi chú nguồn số liệu:* các phân vị trong bảng tổng hợp (a) được tính trực tiếp trên raw `.jtl` bằng nearest-rank. Riêng dòng **Stress** trước đây lấy từ dòng `Total` của `statistics.json` (`247 / 776 / 878 / 1.014,99 ms`) đã được thay bằng giá trị gộp đúng (`101 / 652 / 802 / 979 ms`); lý do được phân tích ở §4.2 mục 1.
+> *Ghi chú nguồn số liệu:* toàn bộ phân vị ở bảng (a) và bảng (b) đều được tính trực tiếp từ raw `.jtl` (`results/jtl_analysis.txt`) bằng công thức nearest-rank, không dùng dòng `Total` của `statistics.json` (với lần chạy Stress này, `statistics.json Total` báo `246 / 808 / 907 / 1,090 ms` — chênh lệch đáng kể so với raw `95 / 702 / 831 / 1,032 ms`; nguyên nhân được phân tích ở §4.2 mục 1). CPU/RAM lấy trực tiếp từ ảnh chụp Task Manager (`evidence/*_resource_monitor.png`) ở giữa pha tải.
 
-#### b) Chi tiết theo từng Endpoint (trích từ `statistics.json`)
+#### b) Chi tiết theo từng Endpoint (tính từ raw `.jtl` bằng `analyze_jtl.py`)
 
-| Endpoint | Load Avg / p95 (ms) | Stress Avg / p95 (ms) & Err% | Spike Avg / p95 (ms) | Endurance Avg / p95 (ms) |
+| Endpoint | Load Avg / p95 (ms) | Stress Avg / p95 (ms) & SLA Err% | Spike Avg / p95 (ms) | Endurance Avg / p95 (ms) |
 | :--- | :---: | :---: | :---: | :---: |
-| `01_POST_Login` | `2.97` / `6.00` | `139.81` / `533.00` (`6.02%`) | `293.77` / `446.00` | `2.77` / `8.00` |
-| `02_GET_Categories` | `2.14` / `5.00` | `160.65` / `619.70` (`8.84%`) | `282.84` / `423.00` | `2.14` / `7.00` |
-| `03_POST_Create_Category` | `11.92` / `17.00` | `339.67` / `915.00` (`31.74%`) | `294.49` / `434.00` | `11.75` / `17.00` |
-| `04_PUT_Update_Category` | `11.58` / `16.00` | `285.16` / `895.55` (`26.17%`) | `296.47` / `435.00` | `11.81` / `17.00` |
-| `05_DELETE_Category` | `11.67` / `17.00` | `120.32` / `390.50` (`2.48%`) | `296.26` / `433.00` | `11.71` / `17.00` |
-| `TD_01_POST_Login_WrongPass_1` | — | `3.00` / `3.00` (`0.00%` — HTTP `401`) | — | — |
-| `TD_02_POST_Login_WrongPass_2` | — | `14.00` / `14.00` (`0.00%` — HTTP `401`) | — | — |
-| `TD_03_POST_Login_LockedOut_403` | — | `9.00` / `9.00` (`100.00%` — bắt HTTP `403` FR-02) | — | — |
+| `01_POST_Login` | `2.14` / `4` | `137.92` / `555` (`6.80%`) | `503.90` / `704` | `2.33` / `9` |
+| `02_GET_Categories` | `1.52` / `3` | `174.90` / `716` (`11.01%`) | `501.57` / `687` | `10.92` / `18` |
+| `03_POST_Create_Category` | `10.48` / `13` | `379.08` / `958` (`37.52%`) | `517.43` / `697` | `10.82` / `16` |
+| `04_PUT_Update_Category` | `10.59` / `13` | `300.16` / `916` (`30.50%`) | `523.44` / `701` | `10.73` / `16` |
+| `05_DELETE_Category` | `10.40` / `13` | `102.03` / `380` (`3.15%`) | `514.19` / `685` | `10.70` / `17` |
+| `TD_01_POST_Login_WrongPass_1` | — | `3.00` / `3` (`0.00%` — HTTP `401`) | — | — |
+| `TD_02_POST_Login_WrongPass_2` | — | `10.00` / `10` (`0.00%` — HTTP `401`) | — | — |
+| `TD_03_POST_Login_LockedOut_403` | — | `10.00` / `10` (`100.00%` — bắt HTTP `403` FR-02) | — | — |
 
 - **Nhận xét kỹ thuật:**
-  - Ở tải nhẹ (`Load` & `Endurance`), 3 thao tác ghi SQLite (`POST`/`PUT`/`DELETE`) mất ~`11.6–11.9 ms` (chi phí đồng bộ fsync mỗi transaction trên SSD) trong khi `Login` và `GET` chỉ ~`2.1–3.0 ms` (`Max` chỉ `51–61 ms`, `0.00%` lỗi).
-  - Khi gắn **Duration Assertion `500 ms`** ở kịch bản **Stress**, hệ thống duy trì `0%` lỗi cho đến **`+135.8 s` (`138` active VUs)** — thời điểm xuất hiện vi phạm SLA `> 500 ms` đầu tiên (`01_POST_Login`, `514 ms`). Tổng cộng có **`5,253` lỗi vi phạm SLA `> 500 ms`** (tập trung nặng nhất ở `03_POST_Create_Category`: `31.74%` và `04_PUT_Update_Category`: `26.17%`, `Max = 1,322 ms`) cùng **`1` lỗi `HTTP 403`** từ `tearDown` FR-02 (mẫu cố ý). Tỷ lệ lỗi hiệu năng trên luồng E2E chính là **`5,253 / 34,732 = 15.12%`**; nếu gộp cả mẫu `tearDown` thì con số tổng là `15.13%`.
-  - Ở kịch bản **Spike** (`120 VUs`, ramp-up `5s`), toàn bộ `16,192` requests thành công (`0.00%` lỗi), thông lượng đạt `181.94 RPS`, `p95 = 434.00 ms`, `p99 = 487.00 ms` (`Max = 609 ms`).
+  - Ở tải nhẹ (`Load`), 3 thao tác ghi SQLite (`POST`/`PUT`/`DELETE`) mất ~`10.4–10.6 ms` (chi phí fsync mỗi transaction trên SSD) trong khi `Login` và `GET` chỉ ~`1.5–2.1 ms` (`p95 = 12 ms`, `Max = 77 ms`, `0.00%` lỗi).
+  - Khi gắn **Duration Assertion `500 ms`** ở kịch bản **Stress**, hệ thống duy trì `0%` lỗi cho đến **`+121.84 s` (`124` active VUs)** — thời điểm xuất hiện vi phạm SLA `> 500 ms` đầu tiên (`02_GET_Categories = 542 ms`). Tổng cộng có **`6,145` mẫu vi phạm SLA `> 500 ms`** trên luồng chính (`17.88%`, toàn bộ vẫn trả `HTTP 200`, tập trung nặng nhất ở `03_POST_Create_Category`: `37.52%`, `Max = 1,358 ms` và `04_PUT_Update_Category`: `30.50%`) cùng **`1` lỗi `HTTP 403`** cố ý từ `tearDown` FR-02. Đồng thời `startnextloop` làm tồn dư `4,428` bản ghi (`7,823 POST` vs `3,395 DELETE`), đẩy payload trung bình của `GET /api/categories` từ `1,525 B` (`[0–30 s]`) lên `236,048 B` (`[210–240 s]`, `Max = 266,833 B`).
+  - Ở kịch bản **Spike** (`120 VUs`, ramp-up `5s`), toàn bộ `12,086` requests thành công (`0.00%` lỗi HTTP), đạt `135.17 RPS`, `p95 = 694 ms`, `p99 = 756 ms` (`Max = 877 ms`). Do bảng `categories` vẫn còn ~`4,428` bản ghi tồn dư từ Stress (`GET avgBytes = 270.5 KB`), độ trễ xếp hàng trung bình tăng lên ~`501–523 ms` và RAM Node đạt `201.8 MB` nhưng hệ thống không crash.
   - `tearDown Thread Group` xác nhận cơ chế khóa tài khoản **FR-02** kích hoạt sau 2 lần sai mật khẩu (`login_attempts = 4 >= 3`) và trả `HTTP 403` khi đăng nhập lại bằng mật khẩu đúng `Test1234!`.
 
 #### c) Bằng chứng thực thi (Ảnh công cụ + Resource Monitor cùng khung hình & Tệp xuất)
 
 - **Load Testing:**
-  - Raw log: `results/23120226_Load_20261130.jtl` (`375.3 KB`) | HTML Report: `reports/load_html/index.html`
-  - Ảnh màn hình: `[Chèn ảnh tool + resource monitor cùng khung hình]`
+  - Raw log: `results/23120226_Load_20261130.jtl` (`371.6 KB`) | HTML Report: `reports/load_html/index.html`
+  - Ảnh màn hình (`00:58:35`, `Active: 20`, Node CPU `0.3%`, RAM `25.8 MB`):
+
+![Load Resource Monitor](evidence/load_resource_monitor.png)
+
 - **Stress Testing:**
-  - Raw log: `results/23120226_Stress_20261130.jtl` (`6,962.5 KB`) | HTML Report: `reports/stress_html/index.html`
-  - Ảnh màn hình: `[Chèn ảnh tool + resource monitor cùng khung hình]`
+  - Raw log: `results/23120226_Stress_20261130.jtl` (`6,990.0 KB`) | HTML Report: `reports/stress_html/index.html`
+  - Ảnh màn hình (`01:04:34`, `Active: 150`, Node CPU `6.5%`, RAM `130.7 MB`):
+
+![Stress Resource Monitor](evidence/stress_resource_monitor.png)
+
 - **Spike Testing:**
-  - Raw log: `results/23120226_Spike_20261130.jtl` (`2,950.0 KB`) | HTML Report: `reports/spike_html/index.html`
-  - Ảnh màn hình: `[Chèn ảnh tool + resource monitor cùng khung hình]`
+  - Raw log: `results/23120226_Spike_20261130.jtl` (`2,209.4 KB`) | HTML Report: `reports/spike_html/index.html`
+  - Ảnh màn hình (`01:07:14`, `Active: 120`, Node CPU `4.4%`, RAM `201.8 MB`):
+
+![Spike Resource Monitor](evidence/spike_resource_monitor.png)
 
 ### 3.5 Kiểm thử Độ bền (Endurance / Soak Test — 10–15 phút) & Ngưỡng chịu tải bền bỉ
 
@@ -199,14 +208,16 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
   - **Ramp-up:** `60 s` (`0.5 VU/s`)
   - **Think-time:** `Uniform Random Timer` `1000–2000 ms` (TB `1.5 s`)
   - **Thời gian chạy (Duration):** `720 s` (`12 phút`: 1 phút ramp-up + 11 phút duy trì tải bền bỉ)
-- **Ngưỡng chịu tải bền bỉ xác định thực nghiệm trên phần cứng cá nhân:**
-  - **Tổng Samples:** `13,722` requests
-  - **Maximum stable RPS (Throughput bền bỉ):** `19.12` req/s toàn phiên (duy trì ổn định `~20.0` req/s suốt 11 phút plateau; ngưỡng trần ngắn hạn đo ở Stress/Spike là `~182` req/s nhưng vượt ngưỡng SLA `500 ms` từ `138 VUs`)
-  - **p95 / p99 latency ổn định:** `16.00 ms` / `21.00 ms` (Mean `8.02 ms`, Median `10.00 ms`, p90 `14.00 ms`, Max `61 ms`)
-  - **Error rate:** `0.00%` (`0` lỗi trên `13,722` samples)
-  - **Trần bộ nhớ (Memory ceiling) & CPU của tiến trình Node backend:** RAM khởi đầu ~`53 MB` → trần đỉnh ~`63 MB` → cuối phiên ~`50 MB`; CPU trung bình ~`0.4%` / đỉnh ~`0.6%` *(đối chiếu lại với ảnh chụp Task Manager)*
-  - **Nhận xét memory leak / suy giảm theo thời gian:** Không phát hiện memory leak và không có độ trôi độ trễ (`Mean = 8.02 ms`, `Max = 61 ms` suốt 12 phút chạy liên tục).
-- **Bằng chứng:** Raw log `results/23120226_Endurance_20261130.jtl` (`2,495.8 KB`) | HTML Report `reports/endurance_html/index.html` | Ảnh màn hình: `[Chèn ảnh tool + resource monitor]`
+- **Ngưỡng chịu tải bền bỉ xác định thực nghiệm trên phần cứng cá nhân (`DESKTOP-P5540`):**
+  - **Tổng Samples:** `13,719` requests (`717.68 s`)
+  - **Maximum stable RPS (Throughput bền bỉ):** `19.12` req/s toàn phiên (duy trì ổn định `~19.8–20.2` req/s suốt 11 phút plateau; ngưỡng trần ngắn hạn đo ở Stress đạt `~184` req/s nhưng bắt đầu vi phạm SLA `500 ms` từ `124 VUs`)
+  - **p95 / p99 latency ổn định:** `16 ms` / `21 ms` (Mean `9.09 ms`, Median `10 ms`, p90 `13 ms`, Max `41 ms`) — ngay cả khi bảng `categories` đang chứa payload `~271 KB/GET`
+  - **Error rate:** `0.00%` (`0` lỗi trên `13,719` samples)
+  - **Tài nguyên tiến trình `node` (Task Manager tại phút `06:31` giữa pha plateau):** CPU `0.5%`, RAM `37.2 MB`, Disk `0.3 MB/s`
+  - **Nhận xét memory leak / suy giảm theo thời gian:** Không phát hiện memory leak và không có độ trôi độ trễ (`Mean = 9.09 ms`, `Max = 41 ms` suốt 12 phút chạy liên tục).
+- **Bằng chứng:** Raw log `results/23120226_Endurance_20261130.jtl` (`2,511.2 KB`) | HTML Report `reports/endurance_html/index.html`
+
+![Endurance Resource Monitor](evidence/endurance_resource_monitor.png)
 
 ### 3.6 Video Demo & Báo cáo lỗi / Vấn đề hiệu năng (GitHub Issues)
 
@@ -216,7 +227,7 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 | Issue | Mô tả | Mức độ | Link / ảnh chụp |
 | :---: | :--- | :---: | :--- |
 | 1 | `FR-02`: khóa tài khoản sau 2 lần sai (`login_attempts + 2` ở `server.js` dòng 54) thay vì 3 lần | Medium | `[Điền link issue + ảnh]` |
-| 2 | Độ trễ vượt 500 ms khi Stress từ ~138 VUs (5,253 mẫu vi phạm, Max 1,322 ms, p95 802 ms) | High | `[Điền link issue + ảnh]` |
+| 2 | Độ trễ vượt 500 ms khi Stress từ ~124 VUs (`6,145` mẫu vi phạm, Max `1,358 ms`, p95 `831 ms`) | High | `[Điền link issue + ảnh]` |
 
 ---
 
@@ -224,7 +235,7 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 
 ### 4.1 Kết quả phân tích từ AI & Ngưỡng hiệu năng đề xuất
 
-> *Ghi chú: Phần dưới đây là kết quả phân tích của AI (Antigravity) đọc trực tiếp từ 4 tệp `.jtl` thô trong `results/` (chưa đọc `statistics.json` hay `Report.md` ở thời điểm phân tích).*
+> *Ghi chú: Phần 4.1 dưới đây giữ nguyên kết quả phân tích gốc của AI (Antigravity, Lượt 18–19) thực hiện trên phiên đo ngày `30/11/2026` để bảo toàn tính trung thực cho mục săn lỗi hiểu sai ở §4.2. Sau khi chạy lại 4 kịch bản có kèm quay video & ảnh Task Manager ngày `02/12/2026`, toàn bộ đối chiếu ở §4.2 đã được kiểm chứng lại trên tệp `.jtl` mới nhất (`results/jtl_analysis.txt`) — cả 4 mẫu sai lệch của AI vẫn lặp lại nhất quán.*
 
 #### a) Tóm tắt hiệu năng & Bottleneck AI chỉ ra từ 4 tệp `.jtl` thô
 
@@ -260,27 +271,27 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 
 ### 4.2 Phản biện & Săn lỗi hiểu sai (Misinterpretation Hunt)
 
-> **Phần này do sinh viên thực hiện, không phải AI.** Toàn bộ giá trị được tính lại trực tiếp từ 4 tệp raw `.jtl` trong `results/` bằng script `analyze_jtl.py`; output đầy đủ ở `results/jtl_analysis.txt` (chạy lại: `python analyze_jtl.py`). Công thức phân vị nearest-rank: sắp xếp `elapsed` tăng dần và lấy `index = round((n - 1) × q)`.
+> **Phần này do sinh viên thực hiện, không phải AI.** Toàn bộ giá trị đối chiếu được tính lại trực tiếp từ 4 tệp raw `.jtl` mới nhất trong `results/` bằng script `analyze_jtl.py`; output đầy đủ ở `results/jtl_analysis.txt` (chạy lại: `python analyze_jtl.py`). Công thức phân vị nearest-rank: sắp xếp `elapsed` tăng dần và lấy `index = round((n - 1) × q)`.
 
-| STT | Nội dung / Chỉ số AI phân tích sai | Giá trị AI nêu | Giá trị đúng trích từ raw `.jtl` | Giải thích nguyên nhân sai lệch |
+| STT | Nội dung / Chỉ số AI phân tích sai | Giá trị AI nêu | Giá trị đúng trích từ raw `.jtl` (`results/jtl_analysis.txt`) | Giải thích nguyên nhân sai lệch |
 | :---: | :--- | :---: | :---: | :--- |
-| **1** | Phân vị Stress trong **bảng tóm tắt §3.4** (bước AI đồng bộ số liệu từ `statistics.json`) | Bảng §3.4 bản cũ: `Median = 247 ms`; `p90 = 776 ms`; `p95 = 878 ms`; `p99 = 1.014,99 ms` | `n = 34.735` mẫu, sort `elapsed`: p50 (index `17.367`) = **`101 ms`**; p90 (index `31.261`) = **`652 ms`**; p95 (index `32.997`) = **`802 ms`**; p99 (index `34.387`) = **`979 ms`**; `Max = 1.322 ms` | Lỗi nằm ở **bước cập nhật bảng tóm tắt §3.4**, không phải ở lượt phân tích raw: AI lấy dòng `Total` của JMeter dashboard (số tổng hợp theo label) thay vì phân vị gộp trên raw. Ở lượt phân tích raw, AI đã dùng đúng `101/652/802/979`; §3.4 nay đã được sửa theo raw. |
-| **2** | Thời gian thiết lập kết nối trung bình (`AvgConn`) | `0,02–0,06 ms` | Cột `Connect` trên 34.735 mẫu: `mean =` **`0,0151 ms`**, `max =` **`27 ms`** | AI nêu một khoảng ước lượng không kèm phép tính nào trong log — lỗi mô hình khi "làm tròn bằng cảm nhận" thay vì xuất công thức. Kết luận loại trừ nghẽn thiết lập TCP vẫn đúng, nhưng số dẫn chứng phải là `0,0151 ms`. |
-| **3** | Quan hệ giữa `p95` và số virtual user | "`p95` tăng từ `19 ms` ở `61 VUs` lên `924,4 ms` ở `150 VUs`" | `19 ms` là p95 của **cửa sổ thời gian `[30–60 s]`** (trong đó `allThreads` ramp từ `31` lên `61`, không phải "tại 61 VU"). Theo bucket đồng thời: `60–69 VUs` p95 = **`40 ms`** (Transactional) / `41 ms` (toàn bộ endpoint); `150–159 VUs` p95 = **`901 ms`**; cửa sổ `[210–240 s]` p95 = **`924 ms`** | AI trộn hai cách chia dữ liệu (theo thời gian và theo mức đồng thời) nên ghép một p95 thấp của giai đoạn ramp với một p95 cao của giai đoạn plateau. Đây là lỗi thao tác dữ liệu, không phải số liệu sai. |
-| **4** | Ngưỡng SLA Transactional ở mức "tải thường `≤ 30–60 VUs`" | `p95 ≤ 30 ms` | p95 của 3 endpoint ghi theo bucket: `50–59 VUs` = **`23 ms`**; `60–69 VUs` = **`40 ms`**; `70–79 VUs` = **`69 ms`**; `90–99 VUs` = **`141 ms`**. Ngưỡng `30 ms` chỉ giữ được tới khoảng `50–59 VUs` | AI ngoại suy tuyến tính từ Load `20 VUs` (p95 `16–17 ms`) mà bỏ qua điểm gãy khi SQLite bắt đầu tranh chấp ghi; vì vậy mốc VU đi kèm ngưỡng bị lạc quan. Cần sửa thành "`≤ 50 VUs`" hoặc nâng ngưỡng p95 tương ứng. |
+| **1** | Phân vị Stress trong **bảng tóm tắt §3.4** (bước AI đồng bộ số liệu từ `statistics.json`) | Lấy dòng `Total` của `statistics.json` (bản `30/11`: `247 / 776 / 878 / 1,014.99 ms`; bản `02/12`: `246 / 808 / 907 / 1,090 ms`) | Raw `.jtl` (`n = 34,365` mẫu, sort `elapsed`): p50 (index `17,182`) = **`95 ms`**; p90 (index `30,928`) = **`702 ms`**; p95 (index `32,646`) = **`831 ms`**; p99 (index `34,020`) = **`1,032 ms`**; `Max = 1,358 ms` | Lỗi nằm ở **bước cập nhật bảng tóm tắt §3.4**: AI lấy dòng `Total` của JMeter dashboard (`statistics.json`, ước lượng/tổng hợp theo label) thay vì phân vị gộp trên toàn bộ mẫu raw. §3.4 nay đã đồng bộ hoàn toàn theo raw `.jtl`. |
+| **2** | Thời gian thiết lập kết nối trung bình (`AvgConn`) | `0.02–0.06 ms` | Cột `Connect` trên `34,365` mẫu: `mean =` **`0.0139 ms`**, `p95 = 0 ms`, `max =` **`23 ms`** | AI nêu một khoảng ước lượng không kèm phép tính cụ thể trong log — lỗi mô hình khi "làm tròn bằng cảm nhận" thay vì xuất công thức. Kết luận loại trừ nghẽn thiết lập TCP vẫn đúng, nhưng số dẫn chứng chính xác là `0.0139 ms`. |
+| **3** | Quan hệ giữa `p95` và số virtual user | "`p95` tăng từ `19 ms` ở `61 VUs` lên `924.4 ms` ở `150 VUs`" | Cửa sổ thời gian `[30–60 s]` (`allThreads` ramp từ `31` lên `61`, không phải tại `61 VU`) có `p95 = 24 ms` (bản cũ `19 ms`). Theo bucket đồng thời: `70–79 VUs` `p95 =` **`64 ms`**; `150–159 VUs` `p95 =` **`927 ms`** (`1,037 ms` cho nhóm ghi); cửa sổ `[210–240 s]` `p95 =` **`1,004 ms`** | AI trộn hai cách chia dữ liệu (theo cửa sổ thời gian và theo mức đồng thời) nên ghép một p95 thấp của giai đoạn ramp với một p95 cao của giai đoạn plateau. Đây là lỗi thao tác dữ liệu. |
+| **4** | Ngưỡng SLA Transactional ở mức "tải thường `≤ 30–60 VUs`" | `p95 ≤ 30 ms` | Theo bucket đồng thời cho 3 endpoint ghi: `40–49 VUs` đã chạm **`34 ms`**, `70–79 VUs` = **`67 ms`**, `80–89 VUs` = **`131 ms`**, `90–99 VUs` = **`137 ms`** | AI ngoại suy tuyến tính từ Load `20 VUs` (`p95 = 12–13 ms`) mà bỏ qua điểm gãy khi SQLite bắt đầu tranh chấp ghi; vì vậy mốc VU đi kèm ngưỡng bị lạc quan. Cần giới hạn "`≤ 30–40 VUs`" hoặc nâng ngưỡng p95 tương ứng. |
 
-- **Không tính là lỗi AI:** con số `15,13%` cho Stress là **tổng gộp có chủ ý**: ở lượt 18 AI đã tách rõ `5.253` lỗi `DurationAssertion` + `1` lỗi `HTTP 403` ở `TD_03` và ghi "0 lỗi HTTP ở luồng chính". Bảng §3.4 nay báo `15,12%` cho luồng E2E chính và ghi chú riêng mẫu `403`; đây là khác biệt cách trình bày, không phải lỗi đọc số.
-- **Các số liệu còn lại của AI ở §4.1 đã được kiểm chứng và khớp raw `.jtl`:** tổng samples/throughput/mean của cả 4 kịch bản; per-endpoint p95 và error count; `5.253` lỗi `DurationAssertion`; hiện tượng phình payload `GET` (`815 B → 203.523 B`) do `startnextloop` bỏ qua bước `DELETE` (`7.748 POST` vs `3.904 DELETE`, dư `3.844` bản ghi); và hàng đợi `~280 ms` trên cả 5 endpoint khi Spike. Vì vậy phần phản biện tập trung vào 4 điểm sai/thiếu ở trên, không phủ định toàn bộ phân tích. Output chi tiết ở `results/jtl_analysis.txt`.
+- **Không tính là lỗi AI:** con số tổng gộp tỷ lệ lỗi Stress (bản `02/12`: `6,146 / 34,365 = 17.8845%`) đã được AI tách rõ giữa lỗi `DurationAssertion` (`6,145 / 34,362 = 17.8831%`, `0%` lỗi HTTP ở luồng chính) và `1` lỗi `HTTP 403` cố ý ở `TD_03`. Bảng §3.4 tách riêng cột `HTTP Error (%)` và `SLA Violation Rate (%)` để tránh hiểu nhầm.
+- **Các nhận định còn lại của AI ở §4.1 đã được kiểm chứng và nhất quán với raw `.jtl` mới nhất:** hiện tượng phình payload `GET /api/categories` (`1,525 B → 236,048 B`, `Max = 266,833 B`) do `startnextloop` bỏ qua bước `DELETE` (`7,823 POST` vs `3,395 DELETE`, tồn dư `4,428` bản ghi); và hàng đợi đồng đều trên cả 5 endpoint khi Spike (`Mean = 501.57–523.44 ms`, trong đó `02_GET_Categories` không verify JWT vẫn mất `501.57 ms`). Output chi tiết xem tại `results/jtl_analysis.txt`.
 
 ### 4.3 Đánh giá các đề xuất tối ưu hóa của AI (Feasible vs. Hallucinated)
 
 | STT | Đề xuất tối ưu hóa của AI | Phân loại | Lập luận gắn với kiến trúc thực tế của EShop (Node.js + Express + SQLite3) |
 | :---: | :--- | :---: | :--- |
 | **1** | Bật SQLite WAL mode + `synchronous = NORMAL` + `busy_timeout` | **Feasible** | `database.js:5–11` mở `new sqlite3.Database(dbPath)` và không set bất kỳ `PRAGMA` nào → SUT đang dùng rollback journal + `synchronous = FULL`. Bật WAL cho phép reader chạy song song với writer, giảm việc `GET /api/categories` bị chặn khi `POST/PUT/DELETE` đang ghi; `busy_timeout` giảm lỗi `SQLITE_BUSY`. **Giới hạn:** SQLite vẫn chỉ cho 1 writer tại một thời điểm nên WAL không xóa hàng đợi ghi; mức giảm p95 `40–60%` của AI chỉ là ước lượng, phải benchmark lại. |
-| **2** | Phân trang `GET /api/categories` + `INDEX` trên `users(email)` | **Feasible** | `server.js:243–247` dùng `SELECT * FROM categories` không `LIMIT`/`OFFSET`; raw cho thấy bytes trung bình của GET tăng từ `815 B` (`[0–30 s]`) lên `203.523 B` (`[210–240 s]`, max `232.413 B`) khi bảng phình → phân trang là đúng hướng. `database.js:53` khai báo `email TEXT` **không** `UNIQUE` → login phải full table scan, nên thêm index là hợp lệ. **Lưu ý:** với 2 user seed, index gần như không cải thiện p95 login; con số "giảm `60–80%`" phụ thuộc việc chặn phình dữ liệu, không chỉ thêm index. |
+| **2** | Phân trang `GET /api/categories` + `INDEX` trên `users(email)` | **Feasible** | `server.js:243–247` dùng `SELECT * FROM categories` không `LIMIT`/`OFFSET`; raw cho thấy bytes trung bình của GET tăng từ `1,525 B` (`[0–30 s]`) lên `236,048 B` (`[210–240 s]`, max `266,833 B`) khi bảng phình → phân trang là đúng hướng. `database.js:53` khai báo `email TEXT` **không** `UNIQUE` → login phải full table scan, nên thêm index là hợp lệ. **Lưu ý:** với 2 user seed, index gần như không cải thiện p95 login; con số "giảm `60–80%`" phụ thuộc việc chặn phình dữ liệu, không chỉ thêm index. |
 | **3** | In-memory Cache (`node-cache` / `Map`) cho `GET /api/categories` | **Feasible (có điều kiện)** | `server.js:570` chạy một process Node duy nhất; cache `Map` TTL ngắn + invalidate ngay trong 3 route ghi (`server.js:249–278`) là khả thi và giảm được chi phí đọc/serialize. **Điều kiện:** chỉ đúng khi SUT chạy single-instance; nếu có instance thứ hai hoặc ghi trực tiếp vào SQLite (import CSV/admin) thì dễ trả dữ liệu cũ. Cache không giải quyết tranh chấp ghi. |
 | **4** | Chỉ `UPDATE users` khi `login_attempts > 0` ở `/api/login` + check `role === 'admin'` (`FR-12`) | **Feasible** | `server.js:46–50` đang chạy `UPDATE users SET login_attempts = 0, locked_until = NULL` sau **mọi** lần đăng nhập đúng → có thể bỏ khi `login_attempts = 0` và `locked_until = NULL`. `server.js:100–110` chỉ `jwt.verify` rồi `next()`, **không** kiểm tra `req.user.role === 'admin'` → đây là lỗ hổng phân quyền thật của FR-12. Đề xuất đúng, nhưng chủ yếu là fix correctness/security; mức giảm p95 login `50–70%` của AI là ước lượng không có bằng chứng. |
-| **5** | Cache kết quả `jwt.verify` / tái sử dụng JWT token theo phiên | **Hallucinated** | `jwt.verify` HS256 tại `server.js:105` là phép CPU rất nhỏ; `GET /api/categories` (`server.js:243`) là endpoint public, **không** verify JWT, vẫn có mean `282,84 ms` dưới Spike → độ trễ `280–296 ms` là hàng đợi server/DB, không phải chi phí verify. Cache verify còn làm mất khả năng thu hồi token; "tái sử dụng token" là thay đổi kịch bản test, không phải tối ưu backend. |
+| **5** | Cache kết quả `jwt.verify` / tái sử dụng JWT token theo phiên | **Hallucinated** | `jwt.verify` HS256 tại `server.js:105` là phép CPU rất nhỏ; `GET /api/categories` (`server.js:243`) là endpoint public, **không** verify JWT, vẫn có mean `501.57 ms` dưới Spike (`501.57–523.44 ms` trên cả 5 endpoint) → độ trễ là hàng đợi server/DB, không phải chi phí verify. Cache verify còn làm mất khả năng thu hồi token; "tái sử dụng token" là thay đổi kịch bản test, không phải tối ưu backend. |
 | **6** | Input validation sớm + Bulk CRUD transaction trong SQLite | **Feasible (một phần)** | Validate `name` trước khi chạm DB là hợp lý vì `server.js:249–255` và `server.js:257–267` đang `INSERT`/`UPDATE` trực tiếp, không kiểm tra dữ liệu. Tuy nhiên "bulk endpoint" **không tồn tại** trong API hiện tại → là tính năng mới, không phải tối ưu cấu hình; với luồng hiện tại chỉ 1 INSERT/lần, gộp transaction không cải thiện p95. Các con số "`15–25%` / `30–40%`" là ảo giác vì không có phép đo. |
 | **7** | SQLite Connection Pool (`poolSize = 10`) hoặc chuyển PostgreSQL + `pg.Pool` | **Hallucinated** | `database.js:1–11` dùng `sqlite3` với một handle tới file; "connection pool `poolSize = 10`" không phải API chuẩn của driver và không thay đổi cơ chế **single-writer + file lock** của SQLite → không giải quyết điểm nghẽn đã đo. PostgreSQL + `pg.Pool` khả thi về lý thuyết nhưng là migration kiến trúc (đổi driver, schema, transaction), không phải tối ưu cấu hình và vượt phạm vi SUT hiện tại. |
 
@@ -296,7 +307,7 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 
 #### 5.1.1 Nguồn sự kiện & cách theo dõi commit
 
-SUT là repo upstream `https://github.com/ttbhanh/eshop-sut` (nhánh `main`), hiện **không có `.github/workflows`**, `backend/package.json` không có script `test`/`start`, và `run_servers.sh` chứa đường dẫn tuyệt đối của tác giả (`/Users/hanhtran/...`) cùng lệnh `killall node`. Vì vậy không thể giả định webhook/CI đã tồn tại; mô hình phải chỉ rõ cách dựng nguồn sự kiện:
+SUT là repo upstream `https://github.com/ttbhanh/eshop-sut` (nhánh `main`), hiện **không có `.github/workflows`**, `backend/package.json` không có script `start` (còn script `test` chỉ là placeholder `echo "Error: no test specified" && exit 1`), và `run_servers.sh` chứa đường dẫn tuyệt đối của tác giả (`/Users/hanhtran/...`) cùng lệnh `killall node`. Vì vậy không thể giả định webhook/CI đã tồn tại; mô hình phải chỉ rõ cách dựng nguồn sự kiện:
 
 - **Phương án chính — fork + GitHub Actions:** fork SUT về tài khoản sinh viên, bật Actions trên fork; một workflow `sync-upstream` chạy theo lịch để `git fetch upstream main` và fast-forward nhánh theo dõi. Mọi commit mới của upstream sẽ xuất hiện như một push trên fork và kích hoạt pipeline. Cách này có native `pull_request`/`push` event và cho phép comment kết quả vào PR.
 - **Phương án dự phòng — pinned SHA + poller:** nếu không muốn/không thể fork, đưa SUT vào repo HW dưới dạng submodule hoặc ghi SHA vào `sut.lock`; một job `schedule` (15 phút/lần) so `git ls-remote https://github.com/ttbhanh/eshop-sut main` với SHA đã lưu, nếu khác thì gọi `repository_dispatch` để chạy pipeline với `base_sha`/`head_sha`. Cách này không cần quyền trên upstream nhưng trễ tối đa 15 phút và không có sự kiện PR của SUT.
@@ -370,13 +381,13 @@ Cả bốn JMX đã được tham số hóa bằng `${__P(threads,...)}`, `${__P
 - **Khởi động SUT đúng cách:** `node backend/server.js` (không dùng `npm start` vì `package.json` trỏ tới `index.js` không tồn tại); chờ health check `GET /api/categories` trả `200` trước khi bắt đầu JMeter.
 - **Reset dữ liệu:** `database.js` drop và seed lại toàn bộ bảng ngay khi server khởi động (`database.js:15–20`, `83–111`) → restart server giữa các kịch bản là đủ để có cùng seed (3 categories, 2 users, 5 products, 4 coupons). Không dùng lại file DB sau một lần Stress.
 - **Reset FR-02:** `tearDown` của Stress đăng nhập sai để khóa `test@eshop.com`; restart server (hoặc chạy `UPDATE users SET login_attempts = 0, locked_until = NULL`) trước kịch bản kế tiếp.
-- **Chống phình dữ liệu:** Stress dùng `startnextloop` nên để lại ~`3.844` category dư (Task 2); nếu không reset, `GET /api/categories` sẽ trả payload lớn dần và làm p95 trôi. Pipeline ghi thêm `GET bytes avg` như chỉ số phụ để phát hiện hiện tượng này.
+- **Chống phình dữ liệu:** Stress dùng `startnextloop` nên để lại ~`4,428` category dư (Task 2); nếu không reset, `GET /api/categories` sẽ trả payload lớn dần và làm p95 trôi (thực nghiệm đã chứng minh ở phiên Spike khi không restart DB sau Stress, payload ~`270 KB` đẩy Spike p95 lên `694 ms`). Pipeline ghi thêm `GET bytes avg` như chỉ số phụ để phát hiện hiện tượng này.
 - **Không dùng `run_servers.sh`** vì script hardcode đường dẫn máy tác giả và `killall node` có thể giết process khác; thay bằng script có PID file, `trap` dọn process, và kiểm tra health.
 - **Cùng topology:** JMeter và SUT chạy trên cùng máy qua loopback giống baseline Task 2. Nếu đổi sang runner khác hoặc chạy phân tán, phải tạo **baseline mới** với fingerprint mới, không so trực tiếp với số cũ.
 
 #### 5.1.5 Baseline & quy tắc gắn cờ suy giảm p95
 
-**Nguồn số liệu:** tính trực tiếp từ raw `.jtl` bằng nearest-rank (mở rộng `analyze_jtl.py` thêm đầu ra `metrics.json`), **không dùng dòng `Total` của `statistics.json`** — bài học Task 2 cho thấy dòng này không phải phân vị gộp trên toàn bộ mẫu. Tập mẫu dùng cho p95 hiệu năng **loại `TD_01`–`TD_03`**; riêng `TD_03` (HTTP `403` cố ý) chỉ dùng để xác nhận FR-02, không gộp vào error rate — tránh lặp lại lỗi diễn giải `15,13%` ở Task 2.
+**Nguồn số liệu:** tính trực tiếp từ raw `.jtl` bằng nearest-rank (sẽ mở rộng `analyze_jtl.py` — hiện đang xuất `results/jtl_analysis.txt` — thêm đầu ra `metrics.json`), **không dùng dòng `Total` của `statistics.json`** — bài học Task 2 cho thấy dòng này không phải phân vị gộp trên toàn bộ mẫu. Tập mẫu dùng cho p95 hiệu năng **loại `TD_01`–`TD_03`**; riêng `TD_03` (HTTP `403` cố ý) chỉ dùng để xác nhận FR-02, không gộp vào error rate — tránh lặp lại lỗi diễn giải ở Task 2.
 
 **Baseline lưu ở đâu:** `perf/baselines/<scenario>.json` trong repo HW (không ghi vào upstream SUT), gồm:
 
@@ -385,14 +396,14 @@ Cả bốn JMX đã được tham số hóa bằng `${__P(threads,...)}`, `${__P
   "scenario": "stress",
   "params": {"threads": 150, "rampup": 150, "duration": 240},
   "commit": "<sha>",
-  "runner_fingerprint": "<cpu>-<ram>-<os>",
-  "versions": {"jmeter": "5.6.3", "node": "...", "sqlite3": "..."},
+  "runner_fingerprint": "DESKTOP-P5540-i7-9850H-16GB-Win11",
+  "versions": {"jmeter": "5.6.3", "node": "24.11.0", "sqlite3": "6.0.1"},
   "seed_hash": "<hash của database.js>",
-  "n": 34735,
-  "p50": 101, "p90": 652, "p95": 802, "p99": 979,
-  "error_pct": 15.12,
-  "throughput": 145.33,
-  "per_endpoint": {"01_POST_Login": {"p95": 533}, "...": {}},
+  "n": 34365,
+  "p50": 95, "p90": 702, "p95": 831, "p99": 1032,
+  "error_pct": 17.88,
+  "throughput": 143.43,
+  "per_endpoint": {"01_POST_Login": {"p95": 555}, "...": {}},
   "baseline_version": 1
 }
 ```
@@ -407,22 +418,22 @@ WARN  nếu p95_hien_tai > max(p95_baseline × 1.10, p95_baseline + 3 ms)
 FAIL  nếu p95_hien_tai > max(p95_baseline × 1.15, p95_baseline + 5 ms)
 ```
 
-Với Stress, nới ngưỡng tuyệt đối vì p95 ở vùng bão hòa dao động mạnh: WARN `max(base × 1.10, base + 15 ms)`, FAIL `max(base × 1.15, base + 20 ms)`. Với từng endpoint, dùng WARN `max(base × 1.15, base + 10 ms)` và FAIL `max(base × 1.20, base + 15 ms)` để tránh p95 tổng che lấp một endpoint xấu (ví dụ `03_POST_Create_Category` có p95 `915 ms` trong khi p95 tổng là `802 ms`).
+Với Stress, nới ngưỡng tuyệt đối vì p95 ở vùng bão hòa dao động mạnh: WARN `max(base × 1.10, base + 15 ms)`, FAIL `max(base × 1.15, base + 20 ms)`. Với từng endpoint, dùng WARN `max(base × 1.15, base + 10 ms)` và FAIL `max(base × 1.20, base + 15 ms)` để tránh p95 tổng che lấp một endpoint xấu (ví dụ `03_POST_Create_Category` có p95 `958 ms` trong khi p95 tổng là `831 ms`).
 
 | Kịch bản | Baseline p95 hiện tại | Ngưỡng WARN | Ngưỡng FAIL | Trần tuyệt đối |
 | :--- | :---: | :---: | :---: | :---: |
-| Load | `16 ms` | `19 ms` | `21 ms` | `30 ms` |
-| Stress | `802 ms` | `882 ms` | `922 ms` | Error SLA `> 500 ms` ≤ `20%` |
-| Spike | `434 ms` | `477 ms` | `499 ms` | `600 ms` |
+| Load | `12 ms` | `15 ms` | `17 ms` | `30 ms` |
+| Stress | `831 ms` | `914 ms` | `956 ms` | Error SLA `> 500 ms` ≤ `22%` |
+| Spike | `694 ms` | `763 ms` | `798 ms` | `850 ms` *(DB sạch: `600 ms`)* |
 | Endurance | `16 ms` | `19 ms` | `21 ms` | `30 ms`; RAM tăng ≤ `20%` |
 
 **Các cổng bổ sung (không chỉ p95):**
 
-- **Error rate:** với Load/Spike/Endurance, FAIL nếu tăng ≥ `0,5` điểm % hoặc vượt `1%`. Với Stress, FAIL nếu tỷ lệ vi phạm SLA `> 500 ms` tăng ≥ `2` điểm % so với baseline `15,12%`, hoặc vượt trần `20%`.
+- **Error rate:** với Load/Spike/Endurance, FAIL nếu tăng ≥ `0.5` điểm % hoặc vượt `1%`. Với Stress, FAIL nếu tỷ lệ vi phạm SLA `> 500 ms` tăng ≥ `2` điểm % so với baseline `17.88%`, hoặc vượt trần `22%`.
 - **Throughput:** WARN khi giảm `> 5%`, FAIL khi giảm `> 10%` so với baseline cùng tham số.
 - **Payload:** WARN khi `GET bytes avg` tăng `> 10%`, FAIL khi tăng `> 25%` — dấu hiệu test để lại dữ liệu hoặc query không phân trang.
-- **Endurance:** FAIL nếu RAM cuối kỳ tăng `> 20%` so với đầu kỳ, hoặc p95 quartile cuối `> 1,2×` quartile đầu (memory leak/trôi hiệu năng).
-- **Kết nối:** nếu `Connect p95` vượt `50 ms` trong khi baseline `27 ms` (max), gắn cờ riêng để loại trừ nghẽn TCP.
+- **Endurance:** FAIL nếu RAM cuối kỳ tăng `> 20%` so với đầu kỳ, hoặc p95 quartile cuối `> 1.2×` quartile đầu (memory leak/trôi hiệu năng).
+- **Kết nối:** kiểm tra cùng đại lượng `Connect p95` (baseline `0 ms` ở loopback) — nếu `Connect p95 > 10 ms` hoặc `Connect max > 50 ms` (baseline `max = 23 ms`), gắn cờ riêng là lỗi hạ tầng/TCP để không nhầm thành hồi quy backend.
 
 **Vòng đời cờ:**
 
@@ -558,18 +569,18 @@ Cảnh báo giả xảy ra khi pipeline báo WARN/FAIL nhưng code không hồi 
 | Nguồn nhiễu | Biểu hiện | Cách giảm |
 | :--- | :--- | :--- |
 | **Shared runner / CPU steal** | p95 tăng 10–30% ngẫu nhiên, không lặp lại | Runner chuyên dụng, fingerprint, không chạy job song song |
-| **SQLite single-writer** | Stress p95 dao động mạnh (`802 ms`, max `1.322 ms`), một truy vấn chậm kéo lệch p95 | Gate Stress bằng error rate + sàn `base + 20 ms` (FAIL) thay vì chỉ `%`, lặp lấy trung vị |
+| **SQLite single-writer** | Stress p95 dao động mạnh (`831 ms`, max `1,358 ms`), một truy vấn chậm kéo lệch p95 | Gate Stress bằng error rate + sàn `base + 20 ms` (FAIL) thay vì chỉ `%`, lặp lấy trung vị |
 | **JIT / GC / cold cache** | Request đầu chậm hơn, p95 nhạy với thời điểm đo | Warm-up cố định; không đổi định nghĩa p95 giữa các lần |
-| **Dữ liệu trôi do `startnextloop`** | Stress để lại `3.844` category dư; `GET bytes` tăng `815 B → 203.523 B` | Restart SUT/reset DB trước mỗi kịch bản; thêm guard `GET bytes` |
+| **Dữ liệu trôi do `startnextloop`** | Stress để lại `4,428` category dư; `GET bytes` tăng `1,525 B → 236,048 B` | Restart SUT/reset DB trước mỗi kịch bản; thêm guard `GET bytes` |
 | **Trạng thái FR-02** | `test@eshop.com` bị khóa sau `tearDown`, login trả `403` ở lần sau | Reset `login_attempts/locked_until` hoặc restart server |
 | **Khác phiên bản** | JMeter/JDK/Node/sqlite3 đổi làm baseline lệch | Pin version, ghi fingerprint, tái lập baseline khi đổi |
 | **Đo tài nguyên thủ công** | Task Manager lấy mẫu thưa, RAM/CPU dao động | Chỉ dùng làm tín hiệu phụ; leak kết luận bằng xu hướng nhiều điểm |
 
 Độ nhạy ngưỡng là đánh đổi trực tiếp:
 
-- **Quá chặt (ví dụ 5%):** Load baseline `16 ms`, 5% chỉ là `0,8 ms` — thấp hơn jitter bình thường, gần như mọi lần chạy sẽ WARN.
+- **Quá chặt (ví dụ 5%):** Load baseline `12 ms`, 5% chỉ là `0.6 ms` — thấp hơn jitter bình thường, gần như mọi lần chạy sẽ WARN.
 - **Quá lỏng (ví dụ 30%):** bỏ sót hồi quy `20%` — đúng loại hồi quy mà pipeline cần bắt.
-- **Đã chọn:** `15%` kèm **sàn tuyệt đối**. Với Load `16 ms`, ngưỡng hiệu dụng là `max(18,4; 21) = 21 ms` — sàn `+5 ms` chiếm ưu thế, tránh bắt nhiễu ở số nhỏ. Với Stress `802 ms`, `max(922; 822) = 922 ms` — tỷ lệ `15%` chiếm ưu thế, phù hợp với biến động lớn ở vùng bão hòa.
+- **Đã chọn:** `15%` kèm **sàn tuyệt đối**. Với Load `12 ms`, ngưỡng hiệu dụng là `max(13.8; 17) = 17 ms` — sàn `+5 ms` chiếm ưu thế, tránh bắt nhiễu ở số nhỏ. Với Stress `831 ms`, `max(956; 851) = 956 ms` — tỷ lệ `15%` chiếm ưu thế, phù hợp với biến động lớn ở vùng bão hòa.
 
 Chi phí của cảnh báo giả không chỉ là thời gian chạy lại: mỗi FAIL giả tốn **30–60 phút** triage, làm chậm merge, và quan trọng hơn là tạo thói quen bỏ qua cảnh báo. Ngược lại, một FAIL bị bỏ sót có thể đưa hồi quy vào production. Vì vậy mô hình dùng **hai mức WARN/FAIL**, không dùng một ngưỡng duy nhất.
 
@@ -613,13 +624,13 @@ Không có cấu hình nào tối ưu cho mọi tháng. Mô hình chọn điểm
 
 ### 7.1 Kết luận chung
 
-Bài HW05 đã đi từ đo lường thực nghiệm đến một mô hình kiểm thử hiệu năng liên tục có thể vận hành. Ở Task 1, Load và Endurance cho thấy EShop ổn định ở tải nhẹ: Load đạt `11,95 RPS`, `p95 = 16 ms`, `0%` lỗi; Endurance giữ `19,12 RPS`, `p95 = 16 ms`, RAM quanh `63 MB` và không có dấu hiệu leak. Stress là điểm gãy rõ ràng: từ `+135,84 s` (khoảng `138` VUs) bắt đầu xuất hiện vi phạm SLA `500 ms`; tổng cộng `5.253` mẫu vượt ngưỡng trên luồng chính (`15,12%`), `Max = 1.322 ms`, tập trung ở `POST/PUT` category. Spike đạt `181,94 RPS`, `p95 = 434 ms`, `0%` lỗi nhưng toàn bộ endpoint đều chịu hàng đợi `~280 ms`. Nguyên nhân chính là SQLite chỉ cho một writer tại một thời điểm, cộng với hiện tượng phình dữ liệu do `startnextloop` để lại `3.844` bản ghi (`7.748 POST` so với `3.904 DELETE`), làm payload `GET /api/categories` tăng từ `815 B` lên `203.523 B`.
+Bài HW05 đã đi từ đo lường thực nghiệm đến một mô hình kiểm thử hiệu năng liên tục có thể vận hành. Ở Task 1, Load và Endurance cho thấy EShop ổn định ở tải nhẹ: Load đạt `11.89 RPS`, `p95 = 12 ms`, `0%` lỗi (`node` CPU `0.3%`, RAM `25.8 MB`); Endurance giữ `19.12 RPS`, `p95 = 16 ms`, `Max = 41 ms`, RAM `37.2 MB`, CPU `0.5%` và không có dấu hiệu leak. Stress là điểm gãy rõ ràng: từ `+121.84 s` (`124` VUs) bắt đầu xuất hiện vi phạm SLA `500 ms`; tổng cộng `6,145` mẫu vượt ngưỡng trên luồng chính (`17.88%`, toàn bộ vẫn `HTTP 200`), `p95 = 831 ms`, `Max = 1,358 ms`, tập trung ở `POST/PUT` category (`node` CPU `6.5%`, RAM `130.7 MB`). Spike đạt `135.17 RPS`, `p95 = 694 ms`, `0%` lỗi HTTP (`node` CPU `4.4%`, RAM `201.8 MB`) và xác nhận ảnh hưởng của dữ liệu tồn dư khi chưa reset DB sau Stress. Nguyên nhân cốt lõi là SQLite chỉ cho một writer tại một thời điểm, cộng với hiện tượng phình dữ liệu do `startnextloop` để lại `4,428` bản ghi (`7,823 POST` so với `3,395 DELETE`), làm payload `GET /api/categories` tăng từ `1,525 B` lên `236,048 B`.
 
-Task 2 cho thấy AI phân tích raw `.jtl` nhanh và phần lớn đúng, nhưng vẫn mắc các lỗi con người dễ bỏ qua: lấy dòng `Total` của `statistics.json` cho p50/p90/p95/p99 (`247/776/878/1.014,99 ms`) thay vì phân vị gộp trên raw (`101/652/802/979 ms`), ước lượng `AvgConn` không kèm phép tính, trộn p95 theo cửa sổ thời gian với p95 theo số VU, và đặt ngưỡng Transactional `p95 ≤ 30 ms` lạc quan so với điểm gãy thực tế. Trong 7 đề xuất tối ưu, 4 đề xuất khả thi (#1–#4), 1 khả thi một phần (#6), 2 là ảo giác (#5 cache `jwt.verify`, #7 connection pool cho SQLite). Bài học là **raw `.jtl` phải là nguồn số liệu gốc**; mọi bảng tóm tắt, dashboard hay câu trả lời của AI đều phải được kiểm chứng lại bằng script độc lập.
+Task 2 cho thấy AI phân tích raw `.jtl` nhanh và phần lớn đúng, nhưng vẫn mắc các lỗi con người dễ bỏ qua: lấy dòng `Total` của `statistics.json` (bản mới: `246/808/907/1,090 ms`) thay vì phân vị gộp trên raw (`95/702/831/1,032 ms`), ước lượng `AvgConn` không kèm phép tính (`0.0139 ms` thực tế), trộn p95 theo cửa sổ thời gian với p95 theo số VU, và đặt ngưỡng Transactional `p95 ≤ 30 ms` lạc quan so với điểm gãy thực tế. Trong 7 đề xuất tối ưu, 4 đề xuất khả thi (#1–#4), 1 khả thi một phần (#6), 2 là ảo giác (#5 cache `jwt.verify`, #7 connection pool cho SQLite). Bài học là **raw `.jtl` phải là nguồn số liệu gốc**; mọi bảng tóm tắt, dashboard hay câu trả lời của AI đều phải được kiểm chứng lại bằng script độc lập (`analyze_jtl.py`).
 
 Task 3 chuyển các kết quả một lần đo thành cơ chế phòng ngừa (trình bày ở §5.1–5.3): theo dõi commit của SUT, phân loại `git diff` theo path và hunk, chỉ chạy đúng tier (smoke/load/stress/spike/endurance), reset DB và môi trường trước mỗi lần đo, rồi so p95 với baseline trên raw `.jtl`. Cơ chế WARN/FAIL, chạy lại một lần, hai WARN liên tiếp và baseline chỉ promote sau hai PASS liên tiếp (khi đã đủ tối thiểu 3 mẫu) giúp giảm cảnh báo giả mà vẫn bắt được hồi quy. Phân tích trade-off cho thấy mô hình tốn khoảng `24–27 giờ runner/tháng` theo giả định 80 PR, 20 merge và 30 nightly — rẻ hơn nhiều so với chạy full mọi PR (`~50 giờ/tháng`) nhưng vẫn nhanh hơn chỉ chạy nightly.
 
-Bài học xuyên suốt là vai trò của con người trong quy trình AI-First: AI có thể đề xuất ngưỡng, đọc log và viết pipeline, nhưng con người phải xác minh số liệu, hiểu kiến trúc SUT (SQLite single-writer, monolith `server.js`, seed DB khi khởi động) và quyết định đánh đổi chi phí. Hạn chế của bài là mới đo trên một máy, một phiên bản SUT và chưa có CI thật; hướng phát triển là fork SUT + GitHub Actions, runner chuyên dụng, baseline nhiều phiên bản và cân nhắc PostgreSQL nếu tải ghi tăng. Với phạm vi hiện tại, mô hình đã đủ để biến kiểm thử hiệu năng từ một hoạt động cuối kỳ thành một cổng hồi quy nhẹ, có bằng chứng và có thể lặp lại.
+Bài học xuyên suốt là vai trò của con người trong quy trình AI-First: AI có thể đề xuất ngưỡng, đọc log và viết pipeline, nhưng con người phải xác minh số liệu, hiểu kiến trúc SUT (SQLite single-writer, monolith `server.js`, seed DB khi khởi động) và quyết định đánh đổi chi phí. Hạn chế của bài là mới đo trên một máy (`DESKTOP-P5540`), một phiên bản SUT và chưa có CI thật; hướng phát triển là fork SUT + GitHub Actions, runner chuyên dụng, baseline nhiều phiên bản và cân nhắc PostgreSQL nếu tải ghi tăng. Với phạm vi hiện tại, mô hình đã đủ để biến kiểm thử hiệu năng từ một hoạt động cuối kỳ thành một cổng hồi quy nhẹ, có bằng chứng và có thể lặp lại.
 
 ### 7.2 Danh mục Phụ lục bắt buộc
 
