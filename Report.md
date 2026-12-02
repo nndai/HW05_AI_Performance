@@ -9,7 +9,7 @@
 | Mục | Chi tiết |
 | :--- | :--- |
 | **Mã bài tập** | HW05-AI — Kiểm thử Hiệu năng (Performance Testing) |
-| **Sinh viên thực hiện** | `[Họ và tên]` |
+| **Sinh viên thực hiện** | `Nguyễn Ngọc Đại` |
 | **MSSV** | `23120226` |
 | **Kho GitHub công khai** | `https://github.com/nndai/HW05_AI_Performance` |
 | **Công cụ kiểm thử** | Apache JMeter `5.6.3` (Java `24`, chạy CLI Non-GUI) |
@@ -27,8 +27,6 @@
 - **Danh mục seed mặc định:** `1: Điện thoại`, `2: Laptop`, `3: Phụ kiện`.
 
 ### 1.3 Báo cáo phần cứng (Hardware Specification — Anti-AI-Cheat)
-
-> *Lưu ý: Hostname phải khớp với các bài tập trước. Đính kèm ảnh chụp `dxdiag` / `screenfetch` tại mục này sau khi thu thập.*
 
 | Thành phần | Thông số |
 | :--- | :--- |
@@ -70,7 +68,7 @@ flowchart LR
 | **5** | Xóa danh mục vừa tạo | `DELETE /api/categories/${categoryId}` | `Authorization: Bearer ${token}` | **Assert:** HTTP `200`, `message == "Category deleted"`. |
 
 - **Chiến lược hướng dữ liệu (Data-Driven CSV):**
-  - Tệp CSV đầu vào (dự kiến: `admin_categories.csv`) cung cấp các cột `email,password,categoryName,updatedCategoryName`.
+  - Tệp CSV đầu vào `data/admin_categories.csv` (20 dòng) cung cấp các cột `email,password,categoryName,updatedCategoryName`.
   - Tên danh mục khi tạo/cập nhật kết hợp thêm biến định danh luồng và thời gian (`${__threadNum}`, `${__time()}`) để tránh trùng lặp dữ liệu giữa các VU chạy song song.
 
 ### 2.3 Cách luồng E2E phủ đủ 3 nhóm Endpoint
@@ -221,7 +219,7 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 
 ### 3.6 Video Demo & Báo cáo lỗi / Vấn đề hiệu năng (GitHub Issues)
 
-- **Link Video Demo (YouTube Unlisted, ≥ 6 phút, thuyết minh tiếng Việt, hiển thị công cụ + resource monitor cùng khung hình):** `[Điền link YouTube]`
+- **Link Video Demo (YouTube Unlisted, ≥ 6 phút, thuyết minh tiếng Việt, hiển thị công cụ + resource monitor cùng khung hình):** https://youtu.be/DAvh_OokFVM
 - **Danh sách GitHub Issues đã ghi nhận:** nội dung chi tiết (cách tái hiện, số liệu) nằm trong `bug_reports.md`.
 
 | Issue | Mô tả | Mức độ | Link / ảnh chụp |
@@ -271,7 +269,7 @@ Kịch bản **Stress** bổ sung `tearDown Thread Group` (`1` thread, `1` loop)
 | **4** | **Xác thực & Ghi thừa (Conditional Update + RBAC)** | Trong `POST /api/login`, chỉ chạy `UPDATE users SET login_attempts = 0, locked_until = NULL` khi `user.login_attempts > 0 \|\| user.locked_until !== null`; đồng thời thêm middleware kiểm tra `req.user.role === 'admin'` (`FR-12`). | Loại bỏ thao tác ghi SQLite trên 100% lượt đăng nhập hợp lệ (biến thành pure-read + `jwt.sign`) và vá lỗ hổng phân quyền admin. | `p95` `01_POST_Login` giảm `~50–70%` dưới Stress/Spike (`445–533 ms → ~120–200 ms`); `Error rate` SLA của Login giảm từ `6.02%` xuống `< 0.5%`. |
 | **5** | **Xác thực & Phiên (JWT Verification Cache / Token Reuse)** | Rút gọn payload JWT (chỉ giữ `id, role`), bật cache kết quả `jwt.verify` theo chữ ký token (TTL ngắn 30s) hoặc tái sử dụng token theo phiên ở client thay vì login lại mỗi iteration. | Giảm tải CPU xác thực chữ ký HMAC lặp lại và cắt giảm số request `POST /api/login` dư thừa ở tải cao. | Giảm `~30–50%` lưu lượng vào `/api/login` trong kịch bản thực tế; `p95` tổng luồng dưới Spike giảm thêm `~10–15%`. |
 | **6** | **Kiến trúc API (Input Validation + Bulk CRUD)** | Validate dữ liệu đầu vào (`name` không rỗng, độ dài hợp lệ) tại tầng Express trước khi chạm DB, và bổ sung endpoint `POST /api/categories/bulk` (hoặc gộp transaction) cho tác vụ quản trị hàng loạt. | Tránh ghi rác vào SQLite khi payload lỗi và gom nhiều `INSERT` vào 1 transaction (`BEGIN...COMMIT`) thay vì fsync từng dòng. | Giảm `~15–25%` request ghi lỗi chạm DB và giảm `~30–40%` độ trễ tổng khi tạo nhiều danh mục; giảm tỷ lệ lỗi `500`/timeout thêm `~1–2%`. |
-| **7** | **Kiến trúc hệ thống (Database Connection Pool / Migration)** | Triển khai SQLite Connection Pool (`poolSize = 10`) hoặc chuyển sang **PostgreSQL + `pg.Pool`** kết hợp rate-limiter / queue bảo vệ ngưỡng tải ghi `> 100 VUs`. | Khắc phục trần ghi đơn luồng ở mức tệp của SQLite3 khi đồng thời nhiều admin thao tác ghi ở cường độ Stress/Spike. | Nếu chuyển PostgreSQL (`row-level locking`), `p95` ghi ở `150 VUs` giảm `~60–75%` (`915 ms → ~200–300 ms`), `Error rate` SLA `500 ms` giảm từ `15.13%` về `< 1%`. *(Lưu ý: sinh viên tự phản biện tính khả thi của từng ý ở Mục 4.3).* |
+| **7** | **Kiến trúc hệ thống (Database Connection Pool / Migration)** | Triển khai SQLite Connection Pool (`poolSize = 10`) hoặc chuyển sang **PostgreSQL + `pg.Pool`** kết hợp rate-limiter / queue bảo vệ ngưỡng tải ghi `> 100 VUs`. | Khắc phục trần ghi đơn luồng ở mức tệp của SQLite3 khi đồng thời nhiều admin thao tác ghi ở cường độ Stress/Spike. | Nếu chuyển PostgreSQL (`row-level locking`), `p95` ghi ở `150 VUs` giảm `~60–75%` (`915 ms → ~200–300 ms`), `Error rate` SLA `500 ms` giảm từ `15.13%` về `< 1%`. |
 
 ### 4.2 Phản biện & Săn lỗi hiểu sai (Misinterpretation Hunt)
 
@@ -563,7 +561,7 @@ Mô hình đề xuất nằm giữa hai cực đoan: **~25 giờ/tháng**, phả
 
 - **Runner chuyên dụng:** nếu dùng shared runner, nhiễu CPU/RAM làm p95 dao động và sinh cảnh báo giả; runner self-hosted hoặc máy lab cố định là điều kiện gần như bắt buộc. Chi phí là một máy/VM duy trì 24/7 và công cập nhật JMeter/JDK/Node.
 - **Môi trường staging và seed DB:** SUT tự drop/seed khi khởi động nên không cần DB staging phức tạp, nhưng cần script khởi động/dọn process ổn định và dữ liệu CSV cố định.
-- **Lưu artifact:** mỗi lượt Stress sinh ~34.735 dòng `.jtl`; lưu 90 ngày cho mọi lượt sẽ tốn vài GB. Nên nén, chỉ giữ HTML + `metrics.json` cho lượt PASS, giữ full `.jtl` cho lượt WARN/FAIL và các lượt dùng để chốt baseline.
+- **Lưu artifact:** mỗi lượt Stress sinh ~34,365 dòng `.jtl`; lưu 90 ngày cho mọi lượt sẽ tốn vài GB. Nên nén, chỉ giữ HTML + `metrics.json` cho lượt PASS, giữ full `.jtl` cho lượt WARN/FAIL và các lượt dùng để chốt baseline.
 - **Chi phí cơ hội:** mỗi phút CI là một phút developer chờ; vì vậy T4 chỉ chạy ban đêm, không chặn PR.
 
 #### 5.3.2 Nguồn cảnh báo giả (false alarms)
@@ -623,7 +621,7 @@ Không có cấu hình nào tối ưu cho mọi tháng. Mô hình chọn điểm
 - **Đường dẫn mã nguồn Skill:**
   - `agent-skill/perf-testing-workflow/SKILL.md`
   - `agent-skill/perf-testing-workflow/scripts/parse_jtl.py` *(đã kiểm chứng chạy thực tế trên cả 4 tệp `.jtl` trong `results/`, khớp 100% số liệu `analyze_jtl.py`)*
-- **Video minh họa sử dụng Skill end-to-end (YouTube Unlisted):** `[Điền link YouTube]`
+- **Video minh họa sử dụng Skill end-to-end (YouTube Unlisted):** https://youtu.be/ghvZ1EPDNMA
 
 ---
 
@@ -641,15 +639,24 @@ Bài học xuyên suốt là vai trò của con người trong quy trình AI-Fir
 
 ### 7.2 Danh mục Phụ lục bắt buộc
 
-- **AI Audit Report:** `[Đường dẫn tệp AI Audit Report (MD + PDF) — bổ sung sau]`
-- **AI Critique (200–300 từ):** `[Đường dẫn tệp AI Critique (MD + PDF) — bổ sung sau]`
-- **Nhật ký tương tác AI:** `prompt_log.md`
+- **AI Audit Report:** `AI_Audit_Report.md` & `AI_Audit_Report.pdf`
+- **AI Critique (273 từ):** `AI_Critique.md` & `AI_Critique.pdf`
+- **Biểu mẫu Khai báo Sử dụng AI:** `AI_Disclosure.md` & `AI_Disclosure.pdf`
+- **Bảng Kiểm Quyền Riêng tư & Sử dụng AI Có Trách nhiệm:** `AI_Privacy_Checklist.md` & `AI_Privacy_Checklist.pdf`
+- **Nhật ký tương tác AI (27 lượt nguyên văn):** `prompt_log.md`
 - **Nhật ký Git Commit:** `git_commit_log.txt`
 
 ### 7.3 Tài liệu tham khảo
 
 - Đề bài `2026.HW05.Performance Testing_Vi.md`
 - Mã nguồn SUT EShop: `https://github.com/ttbhanh/eshop-sut`
-- ISTQB Foundation Level Syllabus (latest edition)
+- ISTQB Foundation Level Syllabus (latest edition).
 - Hardman, P. (2025). *A Post-AI Learning Taxonomy.*
+- Fuster Rabella, M. (2025). *OECD Education Working Paper No. 338.*
 - Anthropic (2025). *Building Reliable AI Test Agents.*
+
+### 7.4 AI Critique (273 từ) & Mandatory Disclosure
+
+Trong HW05, AI hỗ trợ khảo sát backend EShop, sinh test plan JMeter, phân tích log, đề xuất pipeline kiểm thử liên tục và đóng gói Agent Skill. Tuy nhiên, quá trình rà soát bộc lộ nhiều sai sót đáng kể. Ở Task 1, các tệp `.jmx` do AI sinh ban đầu hardcode đường dẫn CSV tương đối, gửi thừa header `Authorization` cho endpoint công khai `GET /api/categories`, thiếu `charset=UTF-8`, dùng assertion chuỗi con tiếng Việt dễ lỗi mã hóa trên Windows và không tách riêng điều kiện `HTTP 403` của cơ chế khóa tài khoản FR-02. Sang Task 2, khi đồng bộ báo cáo, AI lấy dòng `Total` của `statistics.json` làm lệch phân vị Stress so với dữ liệu `.jtl` thô, ước lượng `AvgConn` không kèm phép tính, trộn phân vị theo cửa sổ thời gian với số người dùng ảo, ngoại suy quá lạc quan ngưỡng ghi `≤ 30 ms` tới 60 VU, đồng thời đề xuất giải pháp ảo giác như cache `jwt.verify` và connection pool cho SQLite. Những thiếu sót này xảy ra vì mô hình ưu tiên sao chép mẫu XML quen thuộc, dựa vào bảng tóm tắt dashboard thay vì tự tính trên từng dòng log thô, và bỏ qua ràng buộc single-writer của SQLite trong mã nguồn thật. Qua bài tập, em rút ra nguyên tắc dẫn dắt AI từng bước, luôn lấy log `.jtl` thô và mã nguồn SUT làm chuẩn đối chiếu, dùng script độc lập (`analyze_jtl.py`, `parse_jtl.py`) để chặn AI ước lượng sai số liệu, và sinh viên tự chịu trách nhiệm xác minh toàn bộ bằng chứng thực thi trước khi nộp.
+
+**Mandatory Disclosure:** *"Bộ test plan JMeter, dữ liệu CSV, script phân tích log, khung báo cáo và Agent Skill này được sinh phiên bản đầu bởi Antigravity và OpenCode (DeepSeek V4.1 Flash Free); tôi đã rà soát và chỉnh sửa 5 lỗi kỹ thuật trong 4 tệp `.jmx`, bổ sung `DurationAssertion 500 ms` và `tearDown` FR-02, tự chạy thực nghiệm toàn bộ 4 kịch bản trên máy cá nhân `DESKTOP-P5540` kèm quay video và chụp ảnh Task Manager/`dxdiag`, tự đối chiếu raw `.jtl` để phản biện săn lỗi AI và tạo 2 GitHub Issues `#1`, `#2`. AI Audit Report chi tiết đính kèm tại `AI_Audit_Report.md` cùng nhật ký đầy đủ tại `prompt_log.md`. Tôi cam đoan không dùng AI để sinh bất kỳ artifact nào thuộc danh mục bị cấm."*
